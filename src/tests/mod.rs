@@ -2972,6 +2972,78 @@ fn wrists_follow_low_targets_and_meet_at_the_pin() {
 }
 
 #[test]
+fn vest_does_not_show_through_the_collar() -> Result<()> {
+    let r = rig();
+    let mut cam = capture::Camera::new(r, 224, 96, 1.)?;
+    cam.view.scale = 1200.;
+    // Follow the tie so the samples stay on the white flaps as the torso moves.
+    // The vest is also white, but a poke-through gets a dark outline.
+    let front = Vec2::Y * 0.063;
+    for (act, frames, yaw, offset, samples) in [
+        (Stand, 13, 0_f32, front, &[52, 172][..]),
+        (Rest, 16, 0., front, &[52, 172][..]),
+        // A sliver of the back of the collar is visible below the hair.
+        (Stand, 17, 155., Vec2::new(-0.158, 0.056), &[112][..]),
+        // Reaching up exposes the vest seam under the side of the collar.
+        (Tiptoe, 5, -106., Vec2::new(0.1755, 0.0386), &[112][..]),
+    ] {
+        let mut p = pet();
+        p.brain.manual = true;
+        p.brain.enter(act);
+        p.brain.view_angle = Some(yaw.to_radians());
+        steps(&mut p, frames);
+        let (lo, hi) = rig::bounds(&p.drawing.points[r.parts[rig::TIE].vertices.clone()]);
+        let center = (lo + hi) * 0.5 + offset;
+        cam.view.origin = Vec2::new(112., 48.) - center * Vec2::new(1., -1.) * cam.view.scale;
+        let pixels = cam.frame(&p.drawing)?;
+        for &x in samples {
+            for y in 42..54 {
+                for col in x - 6..x + 6 {
+                    let i = 4 * (y * 224 + col);
+                    assert!(
+                        pixels[i..i + 3].iter().all(|&c| c > 230),
+                        "{act:?} {yaw}° collar at ({col}, {y})"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn boot_outline_stays_closed_while_getting_up() -> Result<()> {
+    for santa in [false, true] {
+        let r = &Rig::for_christmas(santa)?;
+        let mut p = Pet::new(r, 987654321, View::new(1024, 704, 1.).limits());
+        p.brain.manual = true;
+        p.brain.enter(Rise);
+        p.brain.view_angle = Some(0.);
+        for _ in 0..5 {
+            p.step(r);
+        }
+        // The inner edge of the near sole should hide the bright boot trim.
+        let (lo, hi) = rig::bounds(&p.drawing.points[r.parts[rig::BOOTS[0]].vertices.clone()]);
+        let center = (lo + hi) * 0.5 + Vec2::new(-0.080, 0.029);
+        let mut cam = capture::Camera::new(r, 96, 96, 1.)?;
+        cam.view.scale = 1180.;
+        cam.view.origin = Vec2::splat(48.) - center * Vec2::new(1., -1.) * cam.view.scale;
+        let pixels = cam.frame(&p.drawing)?;
+        for y in 42..54 {
+            let row = &pixels[4 * (y * 96 + 42)..4 * (y * 96 + 54)];
+            assert!(
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|c| c[..3].iter().all(|&v| v < 105)),
+                "santa={santa}, boot row {y}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn collar_and_hem_are_plain_white() -> Result<()> {
     let mut p = pet();
     p.brain.manual = true;
