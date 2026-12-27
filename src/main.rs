@@ -502,6 +502,7 @@ impl Stage {
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64,
             limits,
         );
+        pet.set_mouse_shake_calls(settings.mouse_shake_calls);
         if let Some(home) = &desktop {
             let neighbors = others.iter().filter_map(|peer| {
                 home.same_screen(peer.desktop.as_ref()?)
@@ -599,6 +600,9 @@ impl Stage {
         }
         if settings.sound != old.sound {
             self.sync_audio();
+        }
+        if settings.mouse_shake_calls != old.mouse_shake_calls {
+            self.pet.set_mouse_shake_calls(settings.mouse_shake_calls);
         }
     }
     fn fullscreen(&self) -> bool {
@@ -1640,6 +1644,10 @@ impl ApplicationHandler<Command> for App {
             }
             Command::ToggleSound => {
                 self.settings.sound = !self.settings.sound;
+                self.save_settings();
+            }
+            Command::ToggleMouseShake => {
+                self.settings.mouse_shake_calls = !self.settings.mouse_shake_calls;
                 self.save_settings();
             }
             Command::ToggleSanta => {
