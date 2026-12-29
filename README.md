@@ -8,6 +8,8 @@ Meet **Migu**, a 3D desktop pet who swings from your cursor and perches on the e
 
 Shake your cursor from side to side two or three times. When Migu runs over and grabs it with both hands, give her a gentle swing. If you swing too hard and she starts to sulk, try patting her head.
 
+(Note from the Plus edition author: This edition builds on the original author's version with a few extra interactions I designed. I made it for fun, and everyone is welcome to download and play with it.)
+
 ## Get started
 
 Download the [Mac ZIP for Apple silicon](https://github.com/mercen-lee/desktop-migu/releases/latest/download/Desktop-Migu-macOS-arm64.zip) or the [Windows x64 ZIP](https://github.com/mercen-lee/desktop-migu/releases/latest/download/Desktop-Migu-Windows-x64.zip). Unzip it and open `Desktop Migu.app` or `Desktop Migu.exe`.
@@ -36,14 +38,16 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Turn off shake to call | Turn off **Settings → Shake mouse to call**. This applies to all Migus and stays off when you reopen the app. |
 | Move to another monitor | Pick her up and drag her across. She can also cross screens while hanging from your cursor. |
 | Sit on a window | Let go when her feet are just above the top edge. She moves with the window. |
-| Change her size | Choose 50%, 100%, 150% or 200% under **Settings → Size** in the menu bar or tray. |
+| Change her size | Choose 50%, 100%, 150%, 200%, 300% or 500% under **Settings → Size** in the menu bar or tray. |
+| Change frame rate | Choose 20 FPS, 60 FPS or 120 FPS under **Settings → Frame rate** in the menu bar or tray (defaults to 60 FPS). |
 | Start at login | Turn on **Settings → Start on login**. Turn it off to stop launching at your next login. |
 | Cheer her up | Move the cursor back and forth in short strokes over her head. |
+| Trigger extra actions | Double-click Migu to randomly play one of 10 extra actions: Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, or Pout. |
 | Mute or quit | Turn off **Settings → Sound effects** or choose **Quit Migu**. |
 
 On macOS, Windows and X11, Migu starts on the monitor you last carried her to, or on your primary monitor if that one is disconnected. If you disconnect her monitor, she moves to a remaining screen. On Wayland, the compositor chooses the display.
 
-All the Migus share a single tray icon, size and sound settings. Quit and reopen the app to start with one Migu at your last chosen size. The tutorial uses the default size so the instructions stay visible. In windowed mode, press `S` to cycle through the four sizes.
+All the Migus share a single tray icon, size, frame rate and sound settings. Quit and reopen the app to start with one Migu at your last chosen size. The tutorial uses the default size so the instructions stay visible. In windowed mode, press `S` to cycle through the six sizes.
 
 **Start on login** is off by default and applies to your account only. On Linux it controls the same XDG autostart entry as the installer’s `--autostart` option. If you added a startup command directly to your compositor configuration, remove it there.
 
