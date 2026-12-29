@@ -325,34 +325,7 @@ jobs:
 
           # A release created in GitHub's UI or a partial run may already have some files.
           jq -e '(.isDraft or .isPrerelease) | not' <<< "$release" >/dev/null
-          existing=$(mktemp -d)
-          trap 'rm -rf "$existing"' EXIT
-          release_has_asset() {
-            jq -e --arg name "${1##*/}" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null
-          }
-          missing=()
-          for file in "${archives[@]}"; do
-            archive="$file"
-            if ! release_has_asset "$file"; then
-              missing+=("$file")
-            elif [ -n "$MIGU_UPDATE_PUBLIC_KEY" ]; then
-              gh release download "$TAG" --pattern "${file##*/}" --dir "$existing"
-              archive="$existing/${file##*/}"
-            fi
-            if [ -n "$MIGU_UPDATE_PUBLIC_KEY" ]; then
-              signature="$file.sig"
-              if ! release_has_asset "$signature"; then
-                missing+=("$signature")
-              else
-                gh release download "$TAG" --pattern "${signature##*/}" --dir "$existing"
-                signature="$existing/${signature##*/}"
-              fi
-              ssh-keygen -Y verify -f "$RUNNER_TEMP/migu-update-allowed-signers" -I desktop-migu -n "desktop-migu/$TAG/${file##*/}" -s "$signature" < "$archive"
-            fi
-          done
-          if (( ${#missing[@]} )); then
-            gh release upload "$TAG" "${missing[@]}"
-          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
 
   deploy-web:
     name: Deploy website
