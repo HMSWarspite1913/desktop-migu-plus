@@ -176,6 +176,10 @@ npm --prefix web run dev
 
 ## 크레딧과 라이선스
 
+원본 프로젝트 **Mercen** · [desktop-migu](https://github.com/mercen-lee/desktop-migu)
+
+Plus 버전 수정 **Warspite** · [GitHub](https://github.com/HMSWarspite1913)
+
 디자인 **요메네** · [X](https://x.com/vocaloid_x39) · [Instagram](https://www.instagram.com/yomene_39/)
 
 모델링 **BlueCu** · [X](https://x.com/B1ue_save)

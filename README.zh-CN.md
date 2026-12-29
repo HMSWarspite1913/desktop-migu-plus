@@ -176,6 +176,10 @@ npm --prefix web run dev
 
 ## 鸣谢与许可证
 
+原项目 **Mercen** · [desktop-migu](https://github.com/mercen-lee/desktop-migu)
+
+Plus 版修改 **Warspite** · [GitHub](https://github.com/HMSWarspite1913)
+
 设计 **Yomene** · [X](https://x.com/vocaloid_x39) · [Instagram](https://www.instagram.com/yomene_39/)
 
 建模 **BlueCu** · [X](https://x.com/B1ue_save)

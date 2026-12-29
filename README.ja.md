@@ -175,6 +175,10 @@ npm --prefix web run dev
 
 ## クレジットとライセンス
 
+オリジナルプロジェクト **Mercen** · [desktop-migu](https://github.com/mercen-lee/desktop-migu)
+
+Plus 版改変 **Warspite** · [GitHub](https://github.com/HMSWarspite1913)
+
 デザイン **ヨメネ** · [X](https://x.com/vocaloid_x39) · [Instagram](https://www.instagram.com/yomene_39/)
 
 モデリング **BlueCu** · [X](https://x.com/B1ue_save)

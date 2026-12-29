@@ -175,6 +175,10 @@ Users must install the first version containing the trusted public key manually.
 
 ## Credits and licensing
 
+Original project by **Mercen** · [desktop-migu](https://github.com/mercen-lee/desktop-migu)
+
+Plus edition modifications by **Warspite** · [GitHub](https://github.com/HMSWarspite1913)
+
 Design by **Yomene** · [X](https://x.com/vocaloid_x39) · [Instagram](https://www.instagram.com/yomene_39/)
 
 3D model by **BlueCu** · [X](https://x.com/B1ue_save)
