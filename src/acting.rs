@@ -771,8 +771,9 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             roll = 0.042 * sway;
             squash = -0.055 * up + 0.038 * beat(t, 1.95, 2.30, 2.68);
             blush = 0.25 * up;
+            p.keys[2] = 0.45 * up;
             mode = if t >= 0.45 && t < 1.95 {
-                5.
+                7.
             } else if t >= 2.15 {
                 1.
             } else {
