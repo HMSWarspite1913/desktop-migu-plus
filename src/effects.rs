@@ -442,6 +442,40 @@ impl Effects {
                     self.art.pop(M::Love, -side, 18);
                 }
             }
+            Hula => {
+                let note_kind = |salt: u32, slot: u8| -> u8 {
+                    let h = b
+                        .clock
+                        .to_bits()
+                        .wrapping_add(salt.wrapping_mul(0x9E37_79B9))
+                        .wrapping_mul(0x85EB_CA6B);
+                    ((h >> 16) as u8 & 1) | ((slot % 3) << 1)
+                };
+                if at(0.24) {
+                    self.sound(S::Flutter, 0.82, 1.14);
+                    self.art.pop(M::HulaNote(note_kind(1, 0)), side, 22);
+                }
+                if at(0.95) {
+                    self.sound(S::Twinkle, 0.78, 1.12);
+                    self.art.pop(M::HulaNote(note_kind(2, 2)), -side, 22);
+                }
+                if at(1.75) {
+                    self.art.pop(M::HulaNote(note_kind(3, 1)), side, 22);
+                }
+                if at(2.05) {
+                    self.sound(S::Flutter, 0.86, 1.18);
+                }
+                if at(2.60) {
+                    self.sound(S::Twinkle, 0.82, 1.16);
+                    self.art.pop(M::HulaNote(note_kind(4, 0)), -side, 22);
+                }
+                if at(3.25) {
+                    self.art.pop(M::HulaNote(note_kind(5, 2)), side, 18);
+                }
+                if at(3.65) {
+                    self.sound(S::Flutter, 0.72, 1.08);
+                }
+            }
             _ => {}
         }
         // Keep a simultaneous footfall or impact. A soft swing is quieter

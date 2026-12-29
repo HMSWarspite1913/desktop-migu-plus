@@ -97,7 +97,7 @@ impl Animator {
                 // Blend it slowly so the natural trigger never snaps upright.
                 Cry if !b.seated => 0.58,
                 Leap | Fix | Stand | Chase | Tiptoe | Cheer | Dance | Shy | Salute | Peek
-                | Stretch | Beckon | Twirl | Propeller | Blow | Wink => 0.19,
+                | Stretch | Beckon | Twirl | Propeller | Blow | Wink | Hula => 0.19,
                 _ => 0.26,
             };
             let f = ease(b.t + DT * 0.35, 0., duration) * b.pickup;
@@ -867,6 +867,24 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             blush = 0.85 * w;
             mode = 10.;
         }
+        Hula => {
+            let env = ease(t, 0.16, 0.48) * (1. - ease(t, 3.72, 4.15));
+            let dir = b.side * (1. - 2. * ease(t, 1.85, 2.35));
+            let hip = (TAU * 1.15 * t).sin();
+            for (thigh, shin, side) in [("Thigh.L", "Shin.L", 1.), ("Thigh.R", "Shin.R", -1.)] {
+                let bend = (0.5 - 0.5 * side * hip) * env;
+                r.turn(&mut p, r.id(thigh), x(-0.11 * bend));
+                r.turn(&mut p, r.id(shin), x(0.24 * bend));
+            }
+            roll = 0.115 * hip * env;
+            tilt = -0.155 * hip * env + 0.095 * dir * env;
+            nod = -0.04 * (1. - hip * hip) * env;
+            turn = 0.24 * dir * env + 0.14 * gx;
+            squash = 0.068 * (hip * hip) * env;
+            lift = 0.018 * (1. - hip * hip) * env;
+            blush = 0.78 * env;
+            mode = if t >= 0.75 && t < 3.85 { 1. } else { 0. };
+        }
     }
     if b.dizzy() {
         let mut wobble = ease(b.spin.dizzy, 0., 0.77) * (dizzy_phase(b) * 2.).sin();
@@ -974,7 +992,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             0.012 * (b.clock * 3.1 + side).sin()
         };
         let spread = match b.act {
-            Skip | Dance | Cheer | Twirl => 0.089,
+            Skip | Dance | Cheer | Twirl | Hula => 0.089,
             Stamp => 0.035,
             Hold => 0.02,
             Pat | Delight | Salute | Beckon | Propeller => 0.028,
@@ -1047,6 +1065,15 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             Peek if side == b.side => ease(t, 0.08, 0.36) * (1. - ease(t, 1.12, 1.48)),
             _ => 0.,
         };
+        let hula = if b.act == Hula {
+            ease(t, 0.16, 0.48) * (1. - ease(t, 3.72, 4.15))
+        } else {
+            0.
+        };
+        let hula_dir = b.side * (1. - 2. * ease(t, 1.85, 2.35));
+        let hula_same = (side * hula_dir + 1.) * 0.5;
+        let hula_w1 = (TAU * 1.15 * t + 0.35 * hula_same).sin();
+        let hula_w2 = (TAU * 1.15 * t + 0.35 * hula_same - 0.95).sin();
         let air = match b.act {
             Hop => beat(t % 1.25, 0.2, 0.56, 1.0),
             Trip => beat(t, 0., 0.31, 0.69),
@@ -1093,6 +1120,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let to = to
             .lerp(Vec3::new(side * 0.62, -0.22, 0.75), shy)
             .normalize();
+        let hula_upper = Vec3::new(side * 0.22, -0.20 + 0.11 * hula_w1, 0.95)
+            .lerp(Vec3::new(side * 0.90, -0.10 + 0.13 * hula_w1, 0.42), hula_same);
+        let to = to.lerp(hula_upper, hula).normalize();
         let elbow = Quat::from_rotation_arc(old_upper, to);
         let to = Vec3::new(
             side * (0.041 - 0.055 * seated + spread),
@@ -1125,6 +1155,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let to = to
             .lerp(Vec3::new(side * 0.18, 0.18, 0.96), shy)
             .normalize();
+        let hula_fore = Vec3::new(-side * 0.76, -0.02 + 0.22 * hula_w2, 0.64)
+            .lerp(Vec3::new(side * 0.92, 0.02 + 0.24 * hula_w2, 0.36), hula_same);
+        let to = to.lerp(hula_fore, hula).normalize();
         let fore = Quat::from_rotation_arc(elbow * old_fore, to);
         // Give the inner seam of the padded sleeve clearance at the waist.
         // As the chin turns across a raised cuff, roll the neck back a
@@ -1141,13 +1174,17 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             + 0.007 * swing.abs() / 0.13
             + 0.062 * raise
             + 0.046 * clearance
-            + 0.085 * shy;
+            + 0.085 * shy
+            + 0.065 * hula;
         p.nodes[u].p += g[r.parent[u].unwrap()]
             .inverse()
             .transform_vector3(Vec3::new(
                 pad * side,
                 0.017 * raise,
-                0.097 * raise + 0.031 * clearance + 0.145 * shy,
+                0.097 * raise
+                    + 0.031 * clearance
+                    + 0.145 * shy
+                    + (0.105 + 0.075 * (1. - hula_same)) * hula,
             ));
         r.turn(p, u, elbow);
         r.turn(p, f, fore);

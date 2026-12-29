@@ -518,6 +518,7 @@ impl Voice {
             Propeller if n == beat_at(0.22) => self.speak(&[HOP_01, HOP_02, LAUGH_01, LAUGH_05]),
             Blow if n == beat_at(0.16) => self.speak(&[CHIRP_06, CHIRP_08, DELIGHT_02]),
             Wink if n == beat_at(0.18) => self.speak(&[DELIGHT_01, DELIGHT_02, LAUGH_05, CHIRP_08]),
+            Hula if n == beat_at(0.18) => self.speak(&[SKIP_01, SKIP_02, DELIGHT_01, LAUGH_05]),
             _ => {}
         }
     }

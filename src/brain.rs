@@ -92,18 +92,19 @@ pub enum Action {
     Propeller,
     Blow,
     Wink,
+    Hula,
 }
 use Action::*;
 const TRICKS: &[Action] = &[
-    Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller, Blow, Wink,
+    Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller, Blow, Wink, Hula,
 ];
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Rest, Rise, Stand, Sit, Watch, Wave, Walk, Run, Skip, Hop, Lie, Flop, Notice, Chase, Trip,
         Tiptoe, Leap, Hang, Pant, Pat, Poke, Press, Brush, Fix, Hold, Drop, Land, Stamp, Sulk, Cry,
         Delight, Bump, Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller, Blow,
-        Wink,
+        Wink, Hula,
     ];
     pub fn travels(self) -> bool {
         self == Walk || self.runs()
@@ -535,6 +536,7 @@ impl Brain {
             Propeller => 2.6,
             Blow => 2.8,
             Wink => 2.2,
+            Hula => 4.2,
             _ => 0.,
         };
         if self.manual || matches!(next, Drop | Hold | Hang) {
@@ -567,7 +569,8 @@ impl Brain {
             // Keep the landing pose through the tears. After a sulk she stands up.
             Cry => self.seated = old == Land,
             Stand | Walk | Run | Skip | Hop | Wave | Chase | Rise | Hang | Leap | Tiptoe | Hold
-            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl | Shy | Peek => {
+            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl | Shy | Peek
+            | Hula => {
                 self.seated = false
             }
             _ => {}
@@ -588,7 +591,7 @@ impl Brain {
                     self.mood.irritation = 0.;
                 }
             }
-            Dance | Cheer | Twirl | Propeller | Wink => {
+            Dance | Cheer | Twirl | Propeller | Wink | Hula => {
                 self.mood.joy = 1.;
                 self.mood.irritation = 0.;
             }
@@ -1128,6 +1131,12 @@ impl Brain {
             }
             Propeller | Blow => self.look.x * 0.30,
             Wink => self.look.x * 0.55,
+            Hula => {
+                let env = ease(self.t, 0.16, 0.48) * (1. - ease(self.t, 3.72, 4.15));
+                let dir = self.side * (1. - 2. * ease(self.t, 1.85, 2.35));
+                let twist = (TAU * 1.15 * self.t + 1.1).sin();
+                (0.24 * dir + 0.18 * twist) * env + self.look.x * 0.16
+            }
             Notice | Rest | Watch | Stand => self.look.x * 0.51 + 0.11,
             Pant | Tiptoe | Leap => self.look.x * 0.28,
             _ => 0.,
@@ -1387,7 +1396,7 @@ impl Brain {
             Pat if self.clock >= self.pat_until => self.enter(Delight),
             Poke if t > 0.49 => self.enter(if self.seated { Rest } else { Stand }),
             Delight if t >= self.end => self.enter(if self.seated { Watch } else { Stand }),
-            Dance | Cheer | Salute | Twirl | Shy | Peek if t >= self.end => self.enter(Stand),
+            Dance | Cheer | Salute | Twirl | Shy | Peek | Hula if t >= self.end => self.enter(Stand),
             Stretch | Beckon | Propeller | Blow | Wink if t >= self.end => {
                 self.enter(if self.seated { Rest } else { Stand })
             }
