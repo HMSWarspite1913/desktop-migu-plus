@@ -6,6 +6,7 @@ mod appimage;
 mod audio;
 mod autostart;
 mod brain;
+#[allow(dead_code)]
 mod calendar;
 mod company;
 mod contact;
@@ -503,6 +504,7 @@ impl Stage {
             limits,
         );
         pet.set_mouse_shake_calls(settings.mouse_shake_calls);
+        pet.set_fps(settings.fps);
         if let Some(home) = &desktop {
             let neighbors = others.iter().filter_map(|peer| {
                 home.same_screen(peer.desktop.as_ref()?)
@@ -597,6 +599,9 @@ impl Stage {
         let old = std::mem::replace(&mut self.settings, settings);
         if settings.size_percent != old.size_percent && self.tutorial.is_none() {
             self.reframe(1., None);
+        }
+        if settings.fps != old.fps {
+            self.pet.set_fps(settings.fps);
         }
         if settings.sound != old.sound {
             self.sync_audio();
@@ -1412,7 +1417,6 @@ fn stage(
 }
 struct App {
     stages: Vec<Stage>,
-    santa: Option<bool>,
     next_calendar_check: Instant,
     // Also carry the group across a Wayland restart after losing an output.
     launch_count: usize,
@@ -1427,15 +1431,9 @@ struct App {
     error: Option<anyhow::Error>,
 }
 impl App {
-    fn check_calendar(&mut self, now: Instant, christmas: Option<i32>) {
+    fn check_calendar(&mut self, now: Instant) {
         self.next_calendar_check = now + Duration::from_secs(1);
-        let setting = self.settings.santa_for(christmas);
-        // The item must disappear at midnight even if the outfit was already off.
-        if self.santa != setting {
-            self.santa = setting;
-            self.sync_tray();
-        }
-        let santa = setting.unwrap_or(false);
+        let santa = self.settings.santa;
         if self.stages.first().is_none_or(|s| s.rig.santa == santa)
             || self.stages.iter().any(|s| !s.pet.can_change_outfit())
         {
@@ -1472,7 +1470,7 @@ impl App {
                 self.start_on_login,
                 self.stages.len() > 1,
                 self.updates.status(),
-                self.santa,
+                Some(self.settings.santa),
             );
         }
     }
@@ -1582,7 +1580,7 @@ impl App {
             desktop,
             lesson.map(Arc::new),
             self.settings,
-            self.santa.unwrap_or(false),
+            self.settings.santa,
             tutorial.then(Language::system),
             &self.stages,
         ))?;
@@ -1648,17 +1646,19 @@ impl ApplicationHandler<Command> for App {
                 self.save_settings();
             }
             Command::ToggleSanta => {
-                // A native menu can stay open across midnight.
-                let christmas = calendar::christmas_year();
-                if let Some(year) = christmas {
-                    self.settings.toggle_santa(year);
-                    self.settings.save(self.display.as_deref());
-                }
-                return self.check_calendar(Instant::now(), christmas);
+                self.settings.santa = !self.settings.santa;
+                self.save_settings();
+                self.check_calendar(Instant::now());
             }
             Command::SetSize(percent) => {
                 if settings::SIZES.contains(&percent) && percent != self.settings.size_percent {
                     self.settings.size_percent = percent;
+                    self.save_settings();
+                }
+            }
+            Command::SetFps(fps) => {
+                if settings::FPS_OPTIONS.contains(&fps) && fps != self.settings.fps {
+                    self.settings.fps = fps;
                     self.save_settings();
                 }
             }
@@ -1775,7 +1775,7 @@ impl ApplicationHandler<Command> for App {
         }
         let now = Instant::now();
         if now >= self.next_calendar_check {
-            self.check_calendar(now, calendar::christmas_year());
+            self.check_calendar(now);
         }
         if self.updates.due(now) {
             self.updates.check(&self.proxy);
@@ -1879,7 +1879,6 @@ fn main() -> Result<()> {
     }
     let mut app = App {
         stages: Vec::new(),
-        santa: settings.santa_for(calendar::christmas_year()),
         next_calendar_check: Instant::now(),
         launch_count: update::launch_count(),
         company: company::Company::default(),

@@ -46,6 +46,9 @@ pub struct Pet {
     pub frame: u64,
     pub dropped: u64,
     bank: f32,
+    voice_bank: f32,
+    frame_substeps: usize,
+    frame_dt: f32,
     // Anchor and root of the last posed frame, before any live translation.
     posed_origin: Vec2,
     posed_turn: f32,
@@ -65,6 +68,15 @@ impl Pet {
         if !enabled {
             self.brain.cancel_chase();
         }
+    }
+
+    pub fn set_fps(&mut self, fps: u16) {
+        let substeps =
+            (SUBSTEPS * crate::timing::FPS / usize::from(fps.max(1))).clamp(1, SUBSTEPS);
+        self.frame_substeps = substeps;
+        self.frame_dt = substeps as f32 * H;
+        self.bank = self.bank.min(self.frame_dt);
+        self.simulated = self.simulated.min(substeps.saturating_sub(1));
     }
 
     pub fn change_outfit(&mut self, r: &Rig) {
@@ -100,6 +112,9 @@ impl Pet {
             frame: 0,
             dropped: 0,
             bank: 0.,
+            voice_bank: 0.,
+            frame_substeps: SUBSTEPS,
+            frame_dt: DT,
             posed_origin: Vec2::ZERO,
             posed_turn: 0.,
             scratch: vec![Vec3::ZERO; r.skin.len()],
@@ -238,7 +253,7 @@ impl Pet {
             || matches!(b.act, Hold | Hang | Drop | Press | Brush)
     }
     pub fn until_next(&self) -> f32 {
-        let next = (DT - self.bank).max(0.);
+        let next = (self.frame_dt - self.bank).max(0.);
         if self.active_physics()
             && self
                 .cel
@@ -256,16 +271,16 @@ impl Pet {
         }
         let mut dt = elapsed.min(0.21);
         if elapsed > 0.21 {
-            self.dropped += ((elapsed - 0.21) / DT) as u64;
+            self.dropped += ((elapsed - 0.21) / self.frame_dt) as u64;
         }
         // Feed long frames through the same pose boundaries as short
         // frames. Never integrate again for a redraw with zero elapsed time.
-        while self.bank + dt >= DT - 1e-6 {
-            let interval = (DT - self.bank).min(dt);
+        while self.bank + dt >= self.frame_dt - 1e-6 {
+            let interval = (self.frame_dt - self.bank).min(dt);
             self.motion(interval);
             dt -= interval;
             self.bank = 0.;
-            self.draw_step(r, SUBSTEPS - self.simulated);
+            self.draw_step(r, self.frame_substeps - self.simulated);
             self.simulated = 0;
         }
         if dt <= 0. {
@@ -273,7 +288,7 @@ impl Pet {
         }
         self.motion(dt);
         self.bank += dt;
-        let n = (((self.bank + 1e-6) / H) as usize).min(SUBSTEPS - 1);
+        let n = (((self.bank + 1e-6) / H) as usize).min(self.frame_substeps.saturating_sub(1));
         if n > self.simulated
             && self.active_physics()
             && self
@@ -330,17 +345,22 @@ impl Pet {
     }
     #[cfg(test)]
     pub fn step(&mut self, r: &Rig) {
-        self.motion(DT - self.bank);
-        self.draw_step(r, SUBSTEPS - self.simulated);
+        self.motion(self.frame_dt - self.bank);
+        self.draw_step(r, self.frame_substeps - self.simulated);
         self.bank = 0.;
         self.simulated = 0;
     }
     fn draw_step(&mut self, r: &Rig, steps: usize) {
-        self.brain.tick();
-        self.voice.tick(&self.brain);
+        self.brain.tick_dt(self.frame_dt);
+        self.voice_bank += self.frame_dt;
+        let run_voice = self.voice_bank >= DT - 1e-6;
+        if run_voice {
+            self.voice_bank = (self.voice_bank - DT).max(0.);
+            self.voice.tick(&self.brain);
+        }
         self.frame += 1;
         self.sample(r);
-        let strike = if r.santa {
+        let strike = if run_voice && r.santa {
             self.bell
                 .tick(&self.brain, &self.cel.as_ref().unwrap().1, self.roll())
         } else {
@@ -348,13 +368,17 @@ impl Pet {
         };
         self.simulate(r, steps);
         self.publish();
-        self.effects.tick(
-            &self.brain,
-            r,
-            &mut self.drawing,
-            self.voice.chatter || self.voice.requested_hop,
-            strike,
-        );
+        if run_voice {
+            self.effects.tick(
+                &self.brain,
+                r,
+                &mut self.drawing,
+                self.voice.chatter || self.voice.requested_hop,
+                strike,
+            );
+        } else {
+            self.effects.reposition(&self.brain, r, &mut self.drawing);
+        }
     }
     pub fn pose(&mut self, r: &Rig) {
         self.sample(r);

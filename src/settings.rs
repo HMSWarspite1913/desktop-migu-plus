@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 const DEFAULT_SIZE: u16 = 100;
-pub const SIZES: [u16; 4] = [50, DEFAULT_SIZE, 150, 200];
+pub const SIZES: [u16; 6] = [50, DEFAULT_SIZE, 150, 200, 300, 500];
+const DEFAULT_FPS: u16 = 60;
+pub const FPS_OPTIONS: [u16; 3] = [20, DEFAULT_FPS, 120];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
@@ -13,7 +15,8 @@ pub struct Settings {
     pub mouse_shake_calls: bool,
     pub tutorial_done: bool,
     pub size_percent: u16,
-    santa_off_year: Option<i32>,
+    pub fps: u16,
+    pub santa: bool,
 }
 
 impl Default for Settings {
@@ -23,7 +26,8 @@ impl Default for Settings {
             mouse_shake_calls: true,
             tutorial_done: false,
             size_percent: DEFAULT_SIZE,
-            santa_off_year: None,
+            fps: DEFAULT_FPS,
+            santa: false,
         }
     }
 }
@@ -60,15 +64,6 @@ impl Settings {
             .unwrap_or(SIZES[0])
     }
 
-    // None hides the menu item. An unchecked item stays available all day.
-    pub fn santa_for(&self, christmas: Option<i32>) -> Option<bool> {
-        christmas.map(|year| self.santa_off_year != Some(year))
-    }
-
-    pub fn toggle_santa(&mut self, year: i32) {
-        self.santa_off_year = (self.santa_off_year != Some(year)).then_some(year);
-    }
-
     fn parse(text: &str) -> (Self, Option<String>) {
         let value: Value = serde_json::from_str(text).unwrap_or_default();
         let default = Self::default();
@@ -77,14 +72,17 @@ impl Settings {
             sound: get("sound", default.sound),
             mouse_shake_calls: get("mouse_shake_calls", default.mouse_shake_calls),
             tutorial_done: get("tutorial_done", default.tutorial_done),
-            santa_off_year: value["santa_off_year"]
-                .as_i64()
-                .and_then(|year| i32::try_from(year).ok()),
+            santa: get("santa", default.santa),
             size_percent: value["size_percent"]
                 .as_u64()
                 .and_then(|size| u16::try_from(size).ok())
                 .filter(|size| SIZES.contains(size))
                 .unwrap_or(DEFAULT_SIZE),
+            fps: value["fps"]
+                .as_u64()
+                .and_then(|fps| u16::try_from(fps).ok())
+                .filter(|fps| FPS_OPTIONS.contains(fps))
+                .unwrap_or(DEFAULT_FPS),
         };
         (settings, value["display"].as_str().map(String::from))
     }
@@ -97,8 +95,9 @@ impl Settings {
                 "mouse_shake_calls": self.mouse_shake_calls,
                 "tutorial_done": self.tutorial_done,
                 "size_percent": self.size_percent,
+                "fps": self.fps,
                 "display": display,
-                "santa_off_year": self.santa_off_year,
+                "santa": self.santa,
             })
         )
     }
@@ -136,7 +135,8 @@ mod tests {
             mouse_shake_calls: false,
             tutorial_done: true,
             size_percent: 150,
-            santa_off_year: Some(2026),
+            fps: 120,
+            santa: true,
         };
         assert_eq!(
             Settings::parse(&s.text(Some("DP-2"))),
@@ -148,26 +148,23 @@ mod tests {
     }
 
     #[test]
-    fn santa_can_be_switched_back_on_and_resets_next_christmas() {
+    fn santa_toggle_survives_a_round_trip() {
         let (mut prefs, _) = Settings::parse(r#"{"sound":false}"#);
-        assert_eq!(prefs.santa_for(None), None);
-        assert_eq!(prefs.santa_for(Some(2026)), Some(true));
-        prefs.toggle_santa(2026);
+        assert!(!prefs.santa);
+        prefs.santa = true;
         let (mut reopened, _) = Settings::parse(&prefs.text(None));
-        assert_eq!(reopened.santa_for(Some(2026)), Some(false));
-        assert_eq!(reopened.santa_for(None), None);
-        assert_eq!(reopened.santa_for(Some(2027)), Some(true));
-        reopened.toggle_santa(2026);
-        let (enabled, _) = Settings::parse(&reopened.text(None));
-        assert_eq!(enabled.santa_for(Some(2026)), Some(true));
-        assert!(!enabled.sound);
-        assert!(enabled.mouse_shake_calls);
+        assert!(reopened.santa);
+        reopened.santa = false;
+        let (disabled, _) = Settings::parse(&reopened.text(None));
+        assert!(!disabled.santa);
+        assert!(!disabled.sound);
+        assert!(disabled.mouse_shake_calls);
     }
 
     #[test]
-    fn size_shortcut_cycles_through_the_four_tray_choices() {
+    fn size_shortcut_cycles_through_the_tray_choices() {
         let mut settings = Settings::default();
-        for percent in [150, 200, 50, 100] {
+        for percent in [150, 200, 300, 500, 50, 100] {
             settings.size_percent = settings.next_size();
             assert_eq!(settings.size_percent, percent);
         }
@@ -189,6 +186,20 @@ mod tests {
                 size_percent,
                 ..original
             };
+            assert_eq!(Settings::parse(&settings.text(None)), (settings, None));
+        }
+    }
+
+    #[test]
+    fn invalid_fps_falls_back_to_default() {
+        let default = Settings::default();
+        assert_eq!(default.fps, DEFAULT_FPS);
+        for fps in ["-1", "0", "30", "90", "240", "null", r#""60""#] {
+            let text = format!(r#"{{"fps":{fps}}}"#);
+            assert_eq!(Settings::parse(&text), (default, None));
+        }
+        for fps in FPS_OPTIONS {
+            let settings = Settings { fps, ..default };
             assert_eq!(Settings::parse(&settings.text(None)), (settings, None));
         }
     }

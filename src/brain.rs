@@ -81,14 +81,24 @@ pub enum Action {
     Sulk,
     Cry,
     Delight,
+    Dance,
+    Cheer,
+    Nap,
+    Shy,
+    Salute,
+    Peek,
+    Stretch,
+    Beckon,
+    Twirl,
+    Pout,
 }
 use Action::*;
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 42] = [
         Rest, Rise, Stand, Sit, Watch, Wave, Walk, Run, Skip, Hop, Lie, Flop, Notice, Chase, Trip,
         Tiptoe, Leap, Hang, Pant, Pat, Poke, Press, Brush, Fix, Hold, Drop, Land, Stamp, Sulk, Cry,
-        Delight, Bump,
+        Delight, Bump, Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout,
     ];
     pub fn travels(self) -> bool {
         self == Walk || self.runs()
@@ -122,6 +132,7 @@ pub enum Intent {
     Shake(f32),
     Release(Vec2),
     Cancel,
+    DoubleClick(Hit),
 }
 #[derive(Clone, Copy)]
 pub struct Feelings {
@@ -207,6 +218,7 @@ pub struct Brain {
     // Kept apart from the user's pointer so a friend can receive a wave
     // without turning the rest of the interaction system into a fake cursor.
     greeting_toward: Option<f32>,
+    last_trick: Option<Action>,
 }
 impl Brain {
     pub fn new(seed: u64, limits: Vec2) -> Self {
@@ -280,6 +292,7 @@ impl Brain {
             next_turn: 1.2,
             gaze_offset: 0.,
             greeting_toward: None,
+            last_trick: None,
         }
     }
     fn random(&mut self) -> f32 {
@@ -506,6 +519,16 @@ impl Brain {
             Delight => 1.22,
             Walk | Run | Skip | Chase => 10.,
             Hang => 4.1 + 1.7 * u,
+            Dance => 3.2,
+            Cheer => 2.5,
+            Nap => 5.4,
+            Shy => 2.6,
+            Salute => 2.4,
+            Peek => 2.4,
+            Stretch => 2.8,
+            Beckon => 2.2,
+            Twirl => 2.6,
+            Pout => 2.5,
             _ => 0.,
         };
         if self.manual || matches!(next, Drop | Hold | Hang) {
@@ -534,16 +557,18 @@ impl Brain {
             self.speed = 0.;
         }
         match next {
-            Rest | Watch | Sit | Pant | Sulk | Lie | Land => self.seated = true,
+            Rest | Watch | Sit | Pant | Sulk | Lie | Land | Nap => self.seated = true,
             // Keep the landing pose through the tears. After a sulk she stands up.
             Cry => self.seated = old == Land,
             Stand | Walk | Run | Skip | Hop | Wave | Chase | Rise | Hang | Leap | Tiptoe | Hold
-            | Drop | Stamp | Fix | Trip | Flop => self.seated = false,
+            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl => {
+                self.seated = false
+            }
             _ => {}
         }
         self.seated |= self.settled;
         match next {
-            Wave => {
+            Wave | Salute | Beckon => {
                 self.next_meet = self.clock + 5.;
                 // Raise the near sleeve so the face stays visible. Keep
                 // this hand throughout the wave even if the cursor crosses.
@@ -552,6 +577,26 @@ impl Brain {
                     |toward| toward > 0.,
                 );
                 self.side = if right { -1. } else { 1. };
+                if matches!(next, Salute | Beckon) {
+                    self.mood.joy = 1.;
+                    self.mood.irritation = 0.;
+                }
+            }
+            Dance | Cheer | Twirl => {
+                self.mood.joy = 1.;
+                self.mood.irritation = 0.;
+            }
+            Shy | Peek => {
+                self.mood.irritation = 0.;
+            }
+            Stretch => {
+                self.mood.fatigue = (self.mood.fatigue - 0.18).max(0.);
+            }
+            Pout => {
+                self.mood.irritation = (self.mood.irritation * 0.5).max(0.);
+            }
+            Nap => {
+                self.mood.fatigue = (self.mood.fatigue - 0.35).max(0.);
             }
             Hang => {
                 self.next_meet = self.clock + 9.;
@@ -720,6 +765,24 @@ impl Brain {
                     self.mood.irritation = (self.mood.irritation + 0.24).min(1.);
                     self.enter(Poke);
                 }
+            }
+            I::DoubleClick(hit) if !matches!(self.act, Drop | Fix | Hold | Hang) => {
+                self.pokes = 0;
+                self.dent = None;
+                self.mood.irritation = 0.;
+                self.mood.joy = (self.mood.joy + 0.35).min(1.);
+                self.side = if hit.pos.x < self.x { -1. } else { 1. };
+                let pool = [
+                    Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout,
+                ];
+                let mut idx = (self.random() * pool.len() as f32) as usize % pool.len();
+                if Some(pool[idx]) == self.last_trick {
+                    idx = (idx + 1 + (self.random() * (pool.len() - 1) as f32) as usize)
+                        % pool.len();
+                }
+                let chosen = pool[idx];
+                self.last_trick = Some(chosen);
+                self.enter(chosen);
             }
             I::Press(hit, w) => {
                 if self.act != Press {
@@ -892,7 +955,7 @@ impl Brain {
         }
         self.go(action);
     }
-    fn travel(&mut self) {
+    fn travel(&mut self, dt: f32) {
         let chase = self.act == Chase;
         if chase && (!self.chase_active || self.pointer.is_none() || self.clock > self.chase_until)
         {
@@ -918,15 +981,15 @@ impl Brain {
             let sudden = gap.signum() != self.speed.signum();
             if self.random() < if sudden { 0.19 } else { 0.0026 } {
                 self.enter(Trip);
-                self.stumble();
+                self.stumble(dt);
                 return;
             }
         }
         let run = self.act.runs();
         let desired = gap.signum() * if run { 1.24 } else { 0.43 };
-        self.speed = towards(self.speed, desired, DT * 6.9);
+        self.speed = towards(self.speed, desired, dt * 6.9);
         let aligning = (self.yaw.sin() * self.speed.signum()).clamp(0., 1.);
-        let step = (self.speed * DT * aligning).clamp(-gap.abs(), gap.abs());
+        let step = (self.speed * dt * aligning).clamp(-gap.abs(), gap.abs());
         if run && self.hit_wall(step) {
             return;
         }
@@ -934,7 +997,7 @@ impl Brain {
         // Contact-phase sole travel in the shortened clips, in metres per
         // animation second. Turn-in-place frames consume no stride.
         self.stride += step.abs() / if run { 0.86 } else { 0.28 };
-        self.mood.fatigue += DT * if run { 0.089 } else { 0.024 };
+        self.mood.fatigue += dt * if run { 0.089 } else { 0.024 };
     }
     // Sweep the head, ignoring hair, the supporting window and edges already
     // behind it. Test the height at the crossing, even on a diagonal throw.
@@ -978,18 +1041,18 @@ impl Brain {
         self.enter(Bump);
         true
     }
-    fn stumble(&mut self) {
+    fn stumble(&mut self, dt: f32) {
         // The caught toe slows the stride first. The centre keeps moving
         // until the belly lands, followed by a short, higher-friction skid.
         let decel = if self.t < 0.33 { 0.48 } else { 3.75 };
-        let next = towards(self.speed, 0., DT * decel);
-        let step = (self.speed + next) * 0.5 * DT;
+        let next = towards(self.speed, 0., dt * decel);
+        let step = (self.speed + next) * 0.5 * dt;
         let edge = self.edge().max(self.x.abs());
         self.x = (self.x + step).clamp(-edge, edge);
         self.speed = next;
         self.stride += (1. - ease(self.t, 0.015, 0.145)) * step.abs() / 0.86;
     }
-    fn facing(&mut self) {
+    fn facing(&mut self, dt: f32) {
         let pt = self.pointer.unwrap_or(Vec2::new(self.x, 1.));
         let active =
             self.pointer.is_some() && (self.act == Wave || self.clock < self.horizon + 2.5);
@@ -1040,6 +1103,28 @@ impl Brain {
             Hold | Drop => 0.14 * self.sway,
             Hang => 0.76 * self.sway,
             Wave => self.look.x * 0.62,
+            Nap => {
+                -self.side * 0.95 * ease(self.t, 1.35, 2.15) * (1. - ease(self.t, 4.45, 5.25))
+            }
+            Dance => 0.32 * (TAU * 1.05 * (self.t - 1.30)).sin(),
+            Cheer => self.look.x * 0.35,
+            Shy => -self.side * 0.22 + self.look.x * 0.14,
+            Salute | Beckon => self.look.x * 0.65,
+            Peek => {
+                -self.side * 0.28 * ease(self.t, 0.08, 0.35) * (1. - ease(self.t, 1.15, 1.55))
+                    + self.look.x * 0.45
+            }
+            Stretch => self.look.x * 0.18,
+            Twirl => {
+                self.side * TAU * ease(self.t, 0.24, 1.48)
+                    + 0.18
+                        * (TAU * 2.5 * (self.t - 1.50).max(0.)).sin()
+                        * beat(self.t, 1.48, 1.78, 2.28)
+            }
+            Pout => {
+                -self.side * 0.62 * ease(self.t, 0.10, 0.42) * (1. - ease(self.t, 1.68, 2.20))
+                    + self.look.x * 0.28
+            }
             Notice | Rest | Watch | Stand => self.look.x * 0.51 + 0.11,
             Pant | Tiptoe | Leap => self.look.x * 0.28,
             _ => 0.,
@@ -1050,7 +1135,7 @@ impl Brain {
         } else {
             7.5
         };
-        self.yaw = wrap(self.yaw + (delta * 0.33).clamp(-max_rate * DT, max_rate * DT));
+        self.yaw = wrap(self.yaw + (delta * 0.33).clamp(-max_rate * dt, max_rate * dt));
     }
     fn rebound_at(&mut self, point: Vec2) {
         if self.velocity.x.abs() < 0.16 {
@@ -1152,9 +1237,13 @@ impl Brain {
             self.swing_v = 0.;
         }
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn tick(&mut self) {
-        self.t += DT;
-        self.clock += DT;
+        self.tick_dt(DT);
+    }
+    pub fn tick_dt(&mut self, dt: f32) {
+        self.t += dt;
+        self.clock += dt;
         let t = self.t;
         // Expose a full closure even when the next blink falls between cels.
         let lid = self.clock - self.next_blink;
@@ -1164,36 +1253,36 @@ impl Brain {
         }
         let fringe_recovery = self.fringe_recovery();
         let m = &mut self.mood;
-        m.irritation = (m.irritation - DT * (0.106 + 0.72 * fringe_recovery)).max(0.);
+        m.irritation = (m.irritation - dt * (0.106 + 0.72 * fringe_recovery)).max(0.);
         m.fatigue = (m.fatigue
-            - DT * if self.act.lying() || self.seated {
+            - dt * if self.act.lying() || self.seated {
                 0.107
             } else {
                 0.009
             })
         .clamp(0., 1.);
-        m.joy += (0.55 + 0.13 * fringe_recovery - m.joy) * DT * 0.18;
+        m.joy += (0.55 + 0.13 * fringe_recovery - m.joy) * dt * 0.18;
         m.curiosity =
-            (m.curiosity + DT * if self.chase_active { -0.09 } else { 0.026 }).clamp(0.1, 1.);
-        m.attention = (m.attention - DT * 0.13).max(0.);
+            (m.curiosity + dt * if self.chase_active { -0.09 } else { 0.026 }).clamp(0.1, 1.);
+        m.attention = (m.attention - dt * 0.13).max(0.);
         if let (Some(hit), Some(pt)) = (self.hold, self.pointer) {
             self.pickup = self.pickup.max(ease(pt.y - hit.pos.y, 0.012, 0.43));
         } else {
             self.pickup = 1.;
         }
-        self.facing();
+        self.facing(dt);
         if let Some(a) = self.view_angle {
             self.yaw = a;
         }
         if self.act == Trip && self.speed != 0. {
-            self.stumble();
+            self.stumble(dt);
         }
         if self.act == Bump {
             let recoil = ((t - 0.085) / 0.53).clamp(0., 1.);
             self.x = self.bump_x - self.side * 0.70 * (1. - (1. - recoil).powi(2));
             self.seated = t >= BUMP_SEAT;
         }
-        self.cursor_velocity *= 0.54;
+        self.cursor_velocity *= 0.54_f32.powf(dt / DT);
         // Keep the seated drawing available for frame captures.
         if self.act == Press && !self.seated && t >= PRESS_TIME {
             self.enter(Land);
@@ -1203,7 +1292,7 @@ impl Brain {
             return;
         }
         match self.act {
-            a if a.travels() => self.travel(),
+            a if a.travels() => self.travel(dt),
             Notice if t > 0.32 => self.go(Chase),
             Rise if t >= if self.after == Chase { 0.66 } else { 1.25 } => self.enter(self.after),
             Sit if t >= 1.25 => self.enter(self.after),
@@ -1295,6 +1384,11 @@ impl Brain {
             Pat if self.clock >= self.pat_until => self.enter(Delight),
             Poke if t > 0.49 => self.enter(if self.seated { Rest } else { Stand }),
             Delight if t >= self.end => self.enter(if self.seated { Watch } else { Stand }),
+            Dance | Cheer | Salute | Twirl if t >= self.end => self.enter(Stand),
+            Nap if t >= self.end => self.enter(Rest),
+            Shy | Peek | Stretch | Beckon | Pout if t >= self.end => {
+                self.enter(if self.seated { Rest } else { Stand })
+            }
             a if a.calm()
                 && self.spin.dizzy <= 0.
                 && self.pointer.is_some_and(|p| {
@@ -1321,7 +1415,7 @@ impl Brain {
         self.x = self.x.clamp(-self.limits.x, self.limits.x);
         if self.act == Hop && !self.ledges.is_empty() {
             self.catch_ledge(
-                Vec2::new(self.x, self.y + hop_height(t - DT)),
+                Vec2::new(self.x, self.y + hop_height(t - dt)),
                 Vec2::new(self.x, self.y + hop_height(t)),
             );
         }

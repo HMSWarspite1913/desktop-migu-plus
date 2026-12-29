@@ -1,7 +1,7 @@
 //! The menu bar or notification area. It is the one control that stays
 //! within reach once she has no window and no Dock or taskbar icon.
 use crate::{
-    settings::{SIZES, Settings},
+    settings::{FPS_OPTIONS, SIZES, Settings},
     strings::{Language, PRODUCT},
     update::{self, Status},
 };
@@ -14,6 +14,7 @@ pub enum Command {
     ToggleMouseShake,
     ToggleSanta,
     SetSize(u16),
+    SetFps(u16),
     ToggleStartup,
     Update,
     /// Lets a background update task refresh the native menu on the UI loop.
@@ -31,6 +32,12 @@ fn size_options(language: Language, current: u16) -> impl Iterator<Item = (u16, 
         .into_iter()
         .zip(language.strings().sizes)
         .map(move |(percent, name)| (percent, format!("{name} ({percent}%)"), percent == current))
+}
+
+fn fps_options(current: u16) -> impl Iterator<Item = (u16, String, bool)> {
+    FPS_OPTIONS
+        .into_iter()
+        .map(move |fps| (fps, format!("{fps} FPS"), fps == current))
 }
 
 fn version_text(version: [u32; 3]) -> String {
@@ -146,13 +153,14 @@ mod native {
         _icon: TrayIcon,
         language: Language,
         menu: Menu,
-        preferences: Submenu,
+        _preferences: Submenu,
         remove: MenuItem,
         update: MenuItem,
         sound: CheckMenuItem,
         mouse_shake_calls: CheckMenuItem,
         santa: CheckMenuItem,
         sizes: Vec<(u16, CheckMenuItem)>,
+        fps_items: Vec<(u16, CheckMenuItem)>,
         startup: CheckMenuItem,
     }
 
@@ -171,7 +179,7 @@ mod native {
                 settings.mouse_shake_calls,
                 None,
             );
-            let santa = CheckMenuItem::new(text.santa, true, true, None);
+            let santa = CheckMenuItem::new(text.santa, true, settings.santa, None);
             let startup = CheckMenuItem::new(text.start_on_login, true, start_on_login, None);
             let size = Submenu::new(text.size, true);
             let mut sizes = Vec::new();
@@ -180,8 +188,22 @@ mod native {
                 size.append(&item)?;
                 sizes.push((percent, item));
             }
+            let fps_menu = Submenu::new(text.fps, true);
+            let mut fps_items = Vec::new();
+            for (fps, label, checked) in fps_options(settings.fps) {
+                let item = CheckMenuItem::new(label, true, checked, None);
+                fps_menu.append(&item)?;
+                fps_items.push((fps, item));
+            }
             let preferences = Submenu::new(text.settings, true);
-            preferences.append_items(&[&size, &sound, &mouse_shake_calls, &startup])?;
+            preferences.append_items(&[
+                &size,
+                &fps_menu,
+                &sound,
+                &mouse_shake_calls,
+                &santa,
+                &startup,
+            ])?;
             let remove = MenuItem::new(text.remove, true, None);
             let version = MenuItem::new(format!("{PRODUCT} v{}", update::VERSION), false, None);
             let (update_text, update_enabled) = update_item(language, Status::Checking);
@@ -201,6 +223,10 @@ mod native {
             let size_ids: Vec<_> = sizes
                 .iter()
                 .map(|(percent, item)| (item.id().clone(), *percent))
+                .collect();
+            let fps_ids: Vec<_> = fps_items
+                .iter()
+                .map(|(fps, item)| (item.id().clone(), *fps))
                 .collect();
             let remove_id = remove.id().clone();
             let update_id = update.id().clone();
@@ -224,6 +250,8 @@ mod native {
                     Command::ToggleStartup
                 } else if let Some((_, percent)) = size_ids.iter().find(|(id, _)| id == &event.id) {
                     Command::SetSize(*percent)
+                } else if let Some((_, fps)) = fps_ids.iter().find(|(id, _)| id == &event.id) {
+                    Command::SetFps(*fps)
                 } else if event.id == website {
                     return open_url(WEBSITE);
                 } else if event.id == quit {
@@ -252,13 +280,14 @@ mod native {
                 _icon: icon,
                 language,
                 menu,
-                preferences,
+                _preferences: preferences,
                 remove,
                 update,
                 sound,
                 mouse_shake_calls,
                 santa,
                 sizes,
+                fps_items,
                 startup,
             })
         }
@@ -290,24 +319,13 @@ mod native {
             self.sound.set_checked(settings.sound);
             self.mouse_shake_calls
                 .set_checked(settings.mouse_shake_calls);
-            let items = self.preferences.items();
-            let visible = items.iter().any(|item| item.id() == self.santa.id());
-            if santa.is_some() != visible {
-                let result = if santa.is_some() {
-                    self.preferences.insert(&self.santa, 3)
-                } else {
-                    self.preferences.remove(&self.santa)
-                };
-                if let Err(error) = result {
-                    eprintln!("Could not update the Santa menu item: {error}");
-                }
-            }
-            if let Some(enabled) = santa {
-                self.santa.set_checked(enabled);
-            }
+            self.santa.set_checked(santa.unwrap_or(settings.santa));
             self.startup.set_checked(start_on_login);
             for (percent, item) in &self.sizes {
                 item.set_checked(*percent == settings.size_percent);
+            }
+            for (fps, item) in &self.fps_items {
+                item.set_checked(*fps == settings.fps);
             }
         }
     }
@@ -373,10 +391,27 @@ mod native {
                     .into()
                 })
                 .collect();
+            let fps_submenu = fps_options(self.settings.fps)
+                .map(|(fps, label, checked)| {
+                    CheckmarkItem {
+                        label,
+                        checked,
+                        activate: Box::new(move |item: &mut Self| item.send(Command::SetFps(fps))),
+                        ..Default::default()
+                    }
+                    .into()
+                })
+                .collect();
             let mut preferences = vec![
                 SubMenu {
                     label: text.size.into(),
                     submenu: sizes,
+                    ..Default::default()
+                }
+                .into(),
+                SubMenu {
+                    label: text.fps.into(),
+                    submenu: fps_submenu,
                     ..Default::default()
                 }
                 .into(),
@@ -404,7 +439,7 @@ mod native {
             ];
             if let Some(enabled) = self.santa {
                 preferences.insert(
-                    3,
+                    4,
                     CheckmarkItem {
                         label: text.santa.into(),
                         checked: enabled,
@@ -686,9 +721,9 @@ mod tests {
         for language in Language::ALL {
             for current in SIZES {
                 let options: Vec<_> = size_options(language, current).collect();
-                assert_eq!(options.len(), 4);
+                assert_eq!(options.len(), 6);
                 for ((percent, label, checked), expected) in
-                    options.into_iter().zip([50, 100, 150, 200])
+                    options.into_iter().zip([50, 100, 150, 200, 300, 500])
                 {
                     assert_eq!(percent, expected);
                     assert!(label.ends_with(&format!("({percent}%)")));

@@ -92,7 +92,9 @@ impl Animator {
                 // The sulk-to-cry change crosses from seated to standing.
                 // Blend it slowly so the natural trigger never snaps upright.
                 Cry if !b.seated => 0.58,
-                Leap | Fix | Stand | Chase | Tiptoe => 0.19,
+                Nap => 0.32,
+                Leap | Fix | Stand | Chase | Tiptoe | Cheer | Dance | Shy | Salute | Peek
+                | Stretch | Beckon | Twirl | Pout => 0.19,
                 _ => 0.26,
             };
             let f = ease(b.t + DT * 0.35, 0., duration) * b.pickup;
@@ -284,7 +286,25 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
         Walk => r.looping("Walk", cycle),
         Run | Chase | Skip => r.looping("Run", cycle),
         Wave | Stamp | Fix if b.seated => r.looping("Sit", t),
-        Wave => r.looping("Idle", t),
+        Wave | Salute => r.looping("Idle", t),
+        Dance => {
+            let mut pose = r.looping("Idle", t);
+            pose.blend(&r.sample("Jump", 0.45), beat(t, 1.95, 2.20, 2.45) * 0.65);
+            pose
+        }
+        Twirl => {
+            let spin = ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56));
+            let mut pose = r.looping("Idle", t);
+            pose.blend(&r.sample("Jump", 0.35), spin * 0.45);
+            pose
+        }
+        Cheer => r.looping("Jump", t * 1.45),
+        Nap => {
+            let lie = ease(t, 1.35, 2.05) * (1. - ease(t, 4.55, 5.25));
+            let mut pose = r.looping("Sit", t);
+            pose.blend(&r.sample("Idle", 0.), lie);
+            pose
+        }
         Hop => r.looping("Jump", t),
         Leap => r.sample("Jump", t * 1.32),
         Tiptoe => r.sample("Idle", 0.),
@@ -684,6 +704,147 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             blush = 0.70 * feeling;
             squash = 0.011 * (1. + tremble) * feeling;
         }
+        Dance => {
+            let spin = beat(t, 0.05, 0.65, 1.30);
+            let sway_w = ease(t, 1.15, 1.45) * (1. - ease(t, 2.85, 3.18));
+            let groove = (TAU * 2.1 * (t - 1.15)).sin();
+            let mini_hop = beat(t, 1.95, 2.20, 2.48);
+            lift = 0.06 * spin + 0.19 * mini_hop;
+            roll = 0.085 * groove * sway_w + 0.04 * b.side * spin;
+            tilt = -0.11 * groove * sway_w + 0.09 * b.side * spin;
+            nod = -0.06 * (groove.abs() * sway_w + spin);
+            squash = -0.045 * spin
+                + 0.055 * (groove * groove) * sway_w
+                + 0.08 * beat(t, 2.42, 2.52, 2.66);
+            mode = if t < 2.85 { 1. } else { 0. };
+            blush = 0.85;
+        }
+        Cheer => {
+            let u = t % 0.84;
+            lift = 0.34 * beat(u, 0.16, 0.42, 0.68);
+            squash = 0.09 * beat(u, 0.02, 0.14, 0.24) - 0.065 * beat(u, 0.18, 0.38, 0.54)
+                + 0.095 * beat(u, 0.64, 0.73, 0.83);
+            tilt = 0.11 * oscillate(1.2);
+            roll = 0.045 * oscillate(1.2);
+            nod = -0.09 * beat(u, 0.16, 0.42, 0.68);
+            mode = 1.;
+            blush = 0.92;
+        }
+        Nap => {
+            let yawn = beat(t, 0.12, 0.68, 1.38);
+            let lie = ease(t, 1.35, 2.15) * (1. - ease(t, 4.45, 5.25));
+            pitch = PRONE_PITCH * lie;
+            nod = -0.19 * yawn - 0.20 * lie;
+            turn = b.side * 0.38 * lie;
+            roll = 0.028 * oscillate(0.35) * lie;
+            squash = -0.045 * yawn
+                + 0.018 * oscillate(0.42) * lie
+                + 0.075 * beat(t, 1.85, 2.02, 2.25);
+            p.keys[2] = 0.85 * yawn;
+            blush = 0.42 + 0.20 * yawn;
+            if t > 2.05 && t < 4.55 {
+                mode = 5.;
+            } else if yawn > 0.35 {
+                mode = 1.;
+            } else if t >= 4.55 {
+                blink = blink.max(beat(t, 4.72, 4.86, 5.02));
+            }
+        }
+        Shy => {
+            let hide = ease(t, 0.12, 0.42) * (1. - ease(t, 2.05, 2.52));
+            let wiggle = oscillate(2.2);
+            roll = 0.055 * wiggle * hide;
+            tilt = 0.12 * oscillate(1.45) * hide;
+            nod = 0.13 * hide - 0.05 * ease(t, 1.85, 2.35);
+            turn = -0.18 * b.side * hide + 0.18 * gx * (1. - hide);
+            squash = 0.032 * hide + 0.015 * wiggle.abs() * hide;
+            blush = 1.0;
+            mode = if t < 1.82 { 7. } else { 1. };
+        }
+        Salute => {
+            let salute = ease(t, 0.08, 0.30) * (1. - ease(t, 1.05, 1.32));
+            let wave = ease(t, 1.15, 1.40) * (1. - ease(t, 2.05, 2.35));
+            turn = 0.34 * gx;
+            nod = -0.18 * gy - 0.04 * salute + 0.05 * beat(t, 0.10, 0.28, 0.55);
+            tilt = -b.side * 0.09 * salute + b.side * 0.09 * wave;
+            roll = b.side * 0.032 * (salute + wave);
+            squash = -0.032 * salute - 0.018 * beat(t, 1.25, 1.55, 1.90);
+            blush = 0.65;
+            mode = if t > 0.22 && t < 2.15 { 1. } else { 0. };
+        }
+        Peek => {
+            let hide = ease(t, 0.08, 0.36) * (1. - ease(t, 1.12, 1.48));
+            let pop = beat(t, 1.25, 1.58, 2.25);
+            turn = -0.22 * b.side * hide + 0.34 * gx * (1. - 0.5 * hide);
+            nod = 0.16 * hide - 0.14 * gy * (1. - hide) - 0.06 * pop;
+            tilt = -b.side * 0.14 * hide + b.side * 0.18 * pop;
+            roll = -b.side * 0.045 * hide + b.side * 0.035 * pop;
+            squash = 0.048 * hide - 0.032 * pop;
+            blush = 0.35 + 0.45 * pop;
+            mode = if t >= 1.45 && t < 2.15 { 1. } else { 0. };
+            if t >= 1.38 && t < 1.88 {
+                blink = blink.max(beat(t, 1.40, 1.60, 1.85));
+            }
+        }
+        Stretch => {
+            let up = ease(t, 0.18, 0.82) * (1. - ease(t, 1.85, 2.48));
+            let sway = oscillate(1.35) * up;
+            nod = -0.18 * up + 0.09 * beat(t, 1.95, 2.28, 2.65);
+            tilt = 0.11 * sway;
+            roll = 0.042 * sway;
+            squash = -0.055 * up + 0.038 * beat(t, 1.95, 2.30, 2.68);
+            blush = 0.25 * up;
+            mode = if t >= 0.45 && t < 1.95 {
+                5.
+            } else if t >= 2.15 {
+                1.
+            } else {
+                0.
+            };
+        }
+        Beckon => {
+            let active = ease(t, 0.10, 0.34) * (1. - ease(t, 1.78, 2.12));
+            let bob = (TAU * 2.4 * t).sin() * active;
+            turn = 0.36 * gx;
+            nod = -0.15 * gy + 0.08 * active + 0.035 * bob;
+            tilt = b.side * 0.16 * active + 0.05 * bob;
+            roll = b.side * 0.036 * active;
+            squash = 0.024 * active - 0.014 * bob.abs();
+            blush = 0.55 * active;
+            mode = if t > 0.16 && t < 2.02 { 1. } else { 0. };
+        }
+        Twirl => {
+            let prep = beat(t, 0.02, 0.18, 0.34);
+            let spin = ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56));
+            let wobble = beat(t, 1.48, 1.82, 2.24);
+            let sway = (TAU * 3.1 * t).sin() * wobble;
+            lift = 0.065 * spin;
+            squash = 0.055 * prep - 0.042 * spin + 0.025 * wobble;
+            roll = b.side * 0.075 * spin + 0.052 * sway;
+            tilt = -b.side * 0.10 * spin + 0.14 * sway;
+            nod = 0.06 * prep - 0.05 * spin + 0.04 * wobble;
+            turn = 0.22 * gx * (1. - spin);
+            blush = 0.45 + 0.35 * wobble;
+            mode = if t >= 1.52 && t < 1.98 {
+                8.
+            } else if t >= 0.24 {
+                1.
+            } else {
+                0.
+            };
+        }
+        Pout => {
+            let huff = ease(t, 0.10, 0.40) * (1. - ease(t, 1.68, 2.18));
+            let glance = ease(t, 1.62, 2.12);
+            let wiggle = oscillate(2.1) * huff;
+            turn = -0.26 * b.side * huff + 0.30 * gx * glance;
+            nod = 0.14 * huff - 0.05 * glance;
+            tilt = 0.14 * wiggle - b.side * 0.08 * glance;
+            roll = 0.048 * wiggle;
+            squash = 0.042 * huff + 0.014 * wiggle.abs();
+            blush = 0.30 * huff + 0.65 * glance;
+            mode = if t < 1.68 { 3. } else { 7. };
+        }
     }
     if b.dizzy() {
         let mut wobble = ease(b.spin.dizzy, 0., 0.77) * (dizzy_phase(b) * 2.).sin();
@@ -778,36 +939,83 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             0.012 * (b.clock * 3.1 + side).sin()
         };
         let spread = match b.act {
-            Skip => 0.089,
+            Skip | Dance | Cheer | Twirl => 0.089,
             Stamp => 0.035,
             Hold => 0.02,
-            Pat | Delight => 0.023,
+            Pat | Delight | Salute | Beckon => 0.023,
             _ => 0.,
         };
         // Raise one sleeve from the side. The wrist lags the shoulder
         // on the way up, waves twice, then trails it on the way down.
         let t = b.t;
-        let waving = b.act == Wave && side == b.side;
-        let (raise, flick) = if !waving && !(side > 0. && b.act == Fix) {
-            (0., 0.)
-        } else {
-            match b.act {
-                Wave => (
-                    ease(t, 0.14, 0.54) * (1. - ease(t, 1.88, 2.38)),
-                    ((t - 0.47) * TAU * 1.67).sin(),
-                ),
-                Fix => (beat(t, 0.04, 0.29, 0.56), -0.88),
-                _ => (0., 0.),
+        let waving = matches!(b.act, Wave | Salute | Beckon) && side == b.side;
+        let (raise, flick) = match b.act {
+            Wave if waving => (
+                ease(t, 0.14, 0.54) * (1. - ease(t, 1.88, 2.38)),
+                ((t - 0.47) * TAU * 1.67).sin(),
+            ),
+            Salute if waving => {
+                let salute = ease(t, 0.08, 0.30) * (1. - ease(t, 1.05, 1.32));
+                let wave = ease(t, 1.15, 1.40) * (1. - ease(t, 2.05, 2.35));
+                let f = if t < 1.18 {
+                    -0.72
+                } else {
+                    ((t - 1.20) * TAU * 1.85).sin()
+                };
+                ((salute + wave).min(1.), f)
             }
+            Beckon if waving => (
+                ease(t, 0.10, 0.34) * (1. - ease(t, 1.78, 2.12)) * 0.88,
+                ((t - 0.18) * TAU * 2.4).sin() * 0.72,
+            ),
+            Fix if side > 0. => (beat(t, 0.04, 0.29, 0.56), -0.88),
+            Stretch => (
+                ease(t, 0.18, 0.82) * (1. - ease(t, 1.85, 2.48)) * 0.92,
+                -0.35,
+            ),
+            Twirl => (
+                ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.55,
+                0.25,
+            ),
+            Pout => (
+                ease(t, 0.10, 0.40) * (1. - ease(t, 1.68, 2.18)) * 0.22,
+                -0.45,
+            ),
+            Dance => {
+                let sway_w = ease(t, 1.15, 1.45) * (1. - ease(t, 2.85, 3.18));
+                let phase = TAU * 2.1 * (t - 1.15);
+                (
+                    sway_w * (0.45 + 0.35 * (phase * side).sin().max(0.)),
+                    phase.sin() * 0.5,
+                )
+            }
+            Cheer => {
+                let u = t % 0.84;
+                (
+                    0.55 + 0.45 * beat(u, 0.12, 0.42, 0.72),
+                    (TAU * 2.4 * t).sin() * 0.4,
+                )
+            }
+            Nap => (beat(t, 0.16, 0.68, 1.32) * 0.48, -0.35),
+            _ => (0., 0.),
         };
-        let wrist = if waving {
+        let wrist = if b.act == Wave && waving {
             ease(t, 0.215, 0.59) * (1. - ease(t, 1.95, 2.32))
         } else {
             raise
         };
+        let shy = match b.act {
+            Shy => ease(t, 0.12, 0.42) * (1. - ease(t, 2.05, 2.52)),
+            Peek if side == b.side => ease(t, 0.08, 0.36) * (1. - ease(t, 1.12, 1.48)),
+            _ => 0.,
+        };
         let air = match b.act {
             Hop => beat(t % 1.25, 0.2, 0.56, 1.0),
             Trip => beat(t, 0., 0.31, 0.69),
+            Cheer => beat(t % 0.84, 0.14, 0.42, 0.70) * 0.85,
+            Dance => beat(t, 1.95, 2.20, 2.48) * 0.75 + beat(t, 0.05, 0.65, 1.30) * 0.35,
+            Stretch => ease(t, 0.18, 0.82) * (1. - ease(t, 1.85, 2.48)) * 0.65,
+            Twirl => ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.70,
             _ => 0.,
         };
         // Pull the captured sleeve away from the dress. Leave the other
@@ -844,6 +1052,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let to = to
             .lerp(Vec3::new(side * 0.83, -0.22 + 0.09 * flick, 0.53), raise)
             .normalize();
+        let to = to
+            .lerp(Vec3::new(side * 0.36, 0.18, 0.88), shy)
+            .normalize();
         let elbow = Quat::from_rotation_arc(old_upper, to);
         let to = Vec3::new(
             side * (0.041 - 0.055 * seated + spread),
@@ -853,7 +1064,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 + 0.092 * seated
                 + if run {
                     0.031
-                } else if b.act == Lie {
+                } else if b.act == Lie || b.act == Nap {
                     0.036
                 } else {
                     0.
@@ -872,6 +1083,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 Vec3::new(side * (0.58 + 0.47 * flick), 0.81 - 0.20 * flick, 0.34),
                 wrist,
             )
+            .normalize();
+        let to = to
+            .lerp(Vec3::new(-side * 0.34, 0.88, 0.34), shy)
             .normalize();
         let fore = Quat::from_rotation_arc(elbow * old_fore, to);
         // Give the inner seam of the padded sleeve clearance at the waist.

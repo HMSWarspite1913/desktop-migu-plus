@@ -127,6 +127,7 @@ pub struct Gesture {
     relative: RelativeSwing,
     down: Option<Contact>,
     last: Option<(Vec2, f32)>,
+    last_tap: Option<(Vec2, f32)>,
     v: Vec2,
     swing: Swing,
     pat_length: f32,
@@ -172,6 +173,9 @@ impl Gesture {
         if let Some((p, _)) = &mut self.last {
             *p += by;
         }
+        if let Some((p, _)) = &mut self.last_tap {
+            *p += by;
+        }
         if let Some(c) = &mut self.down {
             c.origin += by;
             c.hit.pos += by.extend(0.);
@@ -203,8 +207,18 @@ impl Gesture {
         self.reset_strokes();
         if let Some(c) = self.down.take() {
             if c.mode == Mode::Pending {
-                b.respond(Intent::Poke(c.hit));
+                let double = self
+                    .last_tap
+                    .is_some_and(|(pos, at)| t - at <= 0.42 && (c.origin - pos).length() < 0.35);
+                if double {
+                    self.last_tap = None;
+                    b.respond(Intent::DoubleClick(c.hit));
+                } else {
+                    self.last_tap = Some((c.origin, t));
+                    b.respond(Intent::Poke(c.hit));
+                }
             } else {
+                self.last_tap = None;
                 let age = self.last.map_or(1., |(_, last)| t - last);
                 b.respond(Intent::Release(self.v * (1. - age * 10.).clamp(0., 1.)));
             }

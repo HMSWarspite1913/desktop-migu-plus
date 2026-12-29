@@ -660,8 +660,8 @@ impl Desktop {
 pub fn view(w: u32, h: u32, dpi: f32, zoom: f32) -> View {
     // Keep her size in logical pixels as the available desktop grows.
     let scale = (104. * dpi * zoom)
-        .min(w as f32 / 2.75)
-        .min(h as f32 * 0.38);
+        .min(w as f32 / 1.1)
+        .min(h as f32 * 0.95);
     View {
         size: [w, h],
         scale,
