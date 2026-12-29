@@ -414,6 +414,35 @@ impl Effects {
                     self.art.pop(M::Glints, -side, 14);
                 }
             }
+            Blow => {
+                if at(0.18) {
+                    self.sound(S::Huff, 0.88, 1.18);
+                    self.art.pop(M::WiggleHead, side, 12);
+                }
+                if at(0.45) {
+                    self.sound(S::Flutter, 0.65, 1.15);
+                }
+                if at(1.12) {
+                    self.sound(S::Huff, 0.94, 1.24);
+                    self.art.pop(M::Glints, -side, 12);
+                }
+                if at(1.42) {
+                    self.sound(S::Flutter, 0.72, 1.22);
+                }
+                if at(2.25) {
+                    self.sound(S::Twinkle, 0.72, 1.12);
+                }
+            }
+            Wink => {
+                if at(0.22) {
+                    self.sound(S::Twinkle, 0.88, 1.24);
+                    self.art.pop(M::Glints, side, 16);
+                }
+                if at(0.75) {
+                    self.sound(S::Heart, 0.80, 1.12);
+                    self.art.pop(M::Love, -side, 18);
+                }
+            }
             _ => {}
         }
         // Keep a simultaneous footfall or impact. A soft swing is quieter

@@ -52,6 +52,8 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Beckon | Tilts her head, smiles, and gently beckons you over. |
 | Twirl | Twirls in place, gets slightly dizzy, and steadies herself. |
 | Spin & Pop | Spins her hair ornaments like little pinwheels (or launches her Santa hat spinning into the air in Santa mode). |
+| Blow Bangs | Puffs up her bangs twice with a little O-shaped mouth, then lets them fall back down. |
+| Wink | Tilts her head with a cheeky single-eye wink and sends out a heart. |
 
 **Added in Plus settings**: Extra **300%** and **500%** options under **Settings → Size** (press `S` in windowed mode to cycle through all six sizes); switch between **20 FPS, 60 FPS, or 120 FPS** under **Settings → Frame rate** (defaults to 60 FPS).
 

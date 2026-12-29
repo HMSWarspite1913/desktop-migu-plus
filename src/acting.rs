@@ -97,7 +97,7 @@ impl Animator {
                 // Blend it slowly so the natural trigger never snaps upright.
                 Cry if !b.seated => 0.58,
                 Leap | Fix | Stand | Chase | Tiptoe | Cheer | Dance | Shy | Salute | Peek
-                | Stretch | Beckon | Twirl | Propeller => 0.19,
+                | Stretch | Beckon | Twirl | Propeller | Blow | Wink => 0.19,
                 _ => 0.26,
             };
             let f = ease(b.t + DT * 0.35, 0., duration) * b.pickup;
@@ -120,7 +120,7 @@ impl Animator {
             0.
         };
         self.loose_fringe += (target - self.loose_fringe).clamp(-DT * 5., DT * 6.);
-        if self.loose_fringe > 0. && !matches!(b.act, Brush | Fix) {
+        if self.loose_fringe > 0. && !matches!(b.act, Brush | Fix | Blow) {
             // Equal brush weights leave the point centred between the temples.
             a.pose.keys[3..=4].fill(0.5 * crate::brain::smooth(self.loose_fringe));
         }
@@ -826,6 +826,47 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             blush = 0.50 * active + 0.25 * land;
             mode = if t >= 0.22 && t < 2.25 { 1. } else { 0. };
         }
+        Blow => {
+            let puff1 = ease(t, 0.16, 0.44) * (1. - ease(t, 0.68, 1.06));
+            let mid_hold = ease(t, 0.62, 0.85) * (1. - ease(t, 1.25, 1.48));
+            let puff2 = ease(t, 1.10, 1.40) * (1. - ease(t, 1.78, 2.30));
+            let fringe_lift = (0.78 * puff1).max(0.32 * mid_hold).max(0.98 * puff2);
+            let blow = (puff1 + puff2).min(1.);
+            p.keys[3] = 0.5 * fringe_lift;
+            p.keys[4] = 0.5 * fringe_lift;
+            p.keys[2] = 0.32 * blow;
+            nod = -0.13 * blow + 0.04 * beat(t, 2.15, 2.38, 2.65);
+            tilt = b.side * 0.06 * puff1 - b.side * 0.07 * puff2;
+            roll = b.side * 0.022 * (puff1 - puff2);
+            turn = 0.24 * gx;
+            squash = -0.024 * blow + 0.02 * beat(t, 2.10, 2.32, 2.55);
+            blush = 0.35 + 0.35 * blow;
+            mode = if t >= 0.14 && t < 2.10 {
+                11.
+            } else if t >= 2.20 {
+                1.
+            } else {
+                0.
+            };
+        }
+        Wink => {
+            let w = ease(t, 0.14, 0.36) * (1. - ease(t, 1.52, 1.92));
+            let lid = ease(t, 0.16, 0.28) * (1. - ease(t, 1.48, 1.72));
+            if b.side > 0. {
+                p.keys[0] = lid;
+                p.keys[1] = 0.;
+            } else {
+                p.keys[0] = 0.;
+                p.keys[1] = lid;
+            }
+            turn = 0.32 * gx;
+            nod = -0.14 * gy + 0.05 * beat(t, 0.14, 0.34, 0.65);
+            tilt = b.side * 0.17 * w;
+            roll = b.side * 0.036 * w;
+            squash = 0.025 * beat(t, 0.10, 0.28, 0.55) - 0.02 * w;
+            blush = 0.85 * w;
+            mode = 10.;
+        }
     }
     if b.dizzy() {
         let mut wobble = ease(b.spin.dizzy, 0., 0.77) * (dizzy_phase(b) * 2.).sin();
@@ -838,11 +879,11 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
         mode = 8.;
         blush = 0.78;
     }
-    if mode == 0. || mode == 9. {
+    if mode == 0. || mode == 9. || mode == 11. {
         for w in &mut p.keys[..2] {
             *w = w.max(blink);
         }
-    } else {
+    } else if mode != 10. {
         p.keys[0] = 0.;
         p.keys[1] = 0.;
     }
@@ -989,6 +1030,10 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             Propeller => (
                 ease(t, 0.22, 0.48) * (1. - ease(t, 1.85, 2.20)) * 0.35,
                 (TAU * 2.6 * t).sin() * 0.3,
+            ),
+            Wink if side == b.side => (
+                ease(t, 0.14, 0.36) * (1. - ease(t, 1.52, 1.92)) * 0.42,
+                0.25,
             ),
             _ => (0., 0.),
         };
