@@ -43,18 +43,18 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Cheer her up | Move the cursor back and forth in short strokes over her head. |
 | Mute or quit | Turn off **Settings → Sound effects** or choose **Quit Migu**. |
 | **Added in Plus** | (Each right-click triggers one at random) |
-| Dance | Spins, grooves, and hops lightly with floating music notes. |
-| Cheer | Bounces happily and sends out hearts to cheer you on. |
-| Shy | Blushes, covers her face, and wiggles shyly aside. |
-| Salute | Gives a cheerful salute, then waves with a smile. |
-| Peek | Hides and peeks out, then pops up with a cute wink. |
-| Stretch | Sways gently and enjoys a big, relaxing stretch. |
-| Beckon | Tilts her head, smiles, and gently beckons you over. |
-| Twirl | Twirls in place, gets slightly dizzy, and steadies herself. |
-| Spin & Pop | Spins her hair ornaments like little pinwheels (or launches her Santa hat spinning into the air in Santa mode). |
-| Blow Bangs | Puffs up her bangs twice with a little O-shaped mouth, then lets them fall back down. |
-| Wink | Tilts her head with a cheeky single-eye wink and sends out a heart. |
-| Hula Dance | Sways her hips with graceful parallel wave arms and floating bouncing music notes (`♪` / `♫`). |
+| Dance | Sways and hops along to the music |
+| Cheer | Bounces up and down to cheer you on |
+| Shy | Blushes and hides her face |
+| Salute | Gives a cheerful salute, then waves with a smile |
+| Peek | Hides to peek, then pops out with a wink |
+| Stretch | Stretches out for a relaxing yawn |
+| Beckon | Tilts her head, smiles, and beckons you over |
+| Twirl | Spins in place until she gets dizzy |
+| Hairpin Spin | Spins her hair ornaments like little pinwheels |
+| Blow Bangs | Pouts and puffs up her bangs |
+| Wink | Tilts her head with a single-eye wink |
+| Hula Dance | Dances the hula to an easygoing rhythm |
 
 **Added in Plus settings**: Extra **300%** and **500%** options under **Settings → Size** (press `S` in windowed mode to cycle through all six sizes); switch between **20 FPS, 60 FPS, or 120 FPS** under **Settings → Frame rate** (defaults to 60 FPS).
 
