@@ -39,31 +39,69 @@ jobs:
   build-windows:
     name: Build Windows package
     needs: prepare
-    runs-on: ubuntu-22.04
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Install Windows cross-compile tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-mingw-w64-x86-64 zip unzip
-
-      - name: Install Rust and Windows target
+      - name: Install Rust and Windows MSVC target
+        shell: pwsh
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add x86_64-pc-windows-gnu
+          rustup target add x86_64-pc-windows-msvc
 
       - name: Package Windows
+        shell: pwsh
         env:
           MIGU_VERSION: ${{ needs.prepare.outputs.version }}
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
         run: |
-          tools/package-windows.sh
-          unzip -t dist/Desktop-Migu-Windows-x64.zip
+          $ErrorActionPreference = "Stop"
+          if (-not (Test-Path "assets/icons/icon.ico") -or (Get-Item "assets/icons/icon.ico").Length -eq 0) {
+            $env:MIGU_OUT = "assets/icons"
+            cargo test --release --locked export_icon -- --ignored
+          }
+
+          $sep = [char]0x1f
+          $root = (Get-Location).ProviderPath
+          $env:CARGO_ENCODED_RUSTFLAGS = @(
+            "--remap-path-prefix=$($env:USERPROFILE)=~"
+            "--remap-path-prefix=$root=."
+            "-C"
+            "target-feature=+crt-static"
+            "-C"
+            "strip=symbols"
+          ) -join $sep
+
+          cargo build --locked --release --bin migu --target x86_64-pc-windows-msvc
+
+          $stage = "dist\Desktop-Migu-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\migu.exe" "$stage\Desktop Migu.exe" -Force
+          Copy-Item "LICENSE" "$stage\LICENSE" -Force
+          Copy-Item "CREDITS.md" "$stage\CREDITS.md" -Force
+          Copy-Item "assets\fonts\MiguRound-LICENSE.txt" "$stage\MiguRound-LICENSE.txt" -Force
+
+          $verFile = Join-Path $env:RUNNER_TEMP "migu-version.txt"
+          $proc = Start-Process -FilePath "$stage\Desktop Migu.exe" -ArgumentList "--version" -RedirectStandardOutput $verFile -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Smoke test failed: Desktop Migu.exe --version exited with code $($proc.ExitCode)"
+          }
+          $actual = (Get-Content -Raw $verFile).Trim()
+          $expected = "Desktop Migu v$($env:MIGU_VERSION)"
+          if ($actual -ne $expected) {
+            throw "Smoke test failed: expected '$expected', got '$actual'"
+          }
+          Write-Host "Smoke test passed: $actual"
+
+          Compress-Archive -Path @(
+            "$stage\Desktop Migu.exe"
+            "$stage\LICENSE"
+            "$stage\CREDITS.md"
+            "$stage\MiguRound-LICENSE.txt"
+          ) -DestinationPath "dist\Desktop-Migu-Windows-x64.zip" -CompressionLevel Optimal -Force
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
