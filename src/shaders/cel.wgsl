@@ -137,7 +137,7 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
     // One pair of anchors for the printed eyes, lids, curls and tears.
     // The second face channel carries the curl angle when dizzy.
     let gaze=select(frame.face.y*0.018,0.,mode==8u);
-    let gaze_up=select(0.,0.020*clamp(frame.face.w*3.,0.,1.),mode==11u);
+    let gaze_up=select(0.,0.032*clamp(frame.face.w*3.,0.,1.),mode==11u);
     let eye=uv-vec2(0.5+gaze,0.632-gaze_up);
     let p=vec2(abs(eye.x)-0.160,eye.y);
     let d=vec2(abs(uv.x-0.5)-0.235,uv.y-0.723);

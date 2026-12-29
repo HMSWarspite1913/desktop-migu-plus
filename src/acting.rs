@@ -830,7 +830,7 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             let puff1 = ease(t, 0.16, 0.44) * (1. - ease(t, 0.68, 1.06));
             let mid_hold = ease(t, 0.62, 0.85) * (1. - ease(t, 1.25, 1.48));
             let puff2 = ease(t, 1.10, 1.40) * (1. - ease(t, 1.78, 2.30));
-            let fringe_lift = (0.78 * puff1).max(0.32 * mid_hold).max(0.98 * puff2);
+            let fringe_lift = (0.62 * puff1).max(0.28 * mid_hold).max(0.78 * puff2);
             let blow = (puff1 + puff2).min(1.);
             p.keys[3] = 0.5 * fringe_lift;
             p.keys[4] = 0.5 * fringe_lift;

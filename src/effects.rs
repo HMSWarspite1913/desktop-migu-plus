@@ -417,7 +417,6 @@ impl Effects {
             Blow => {
                 if at(0.18) {
                     self.sound(S::Huff, 0.88, 1.18);
-                    self.art.pop(M::WiggleHead, side, 12);
                 }
                 if at(0.45) {
                     self.sound(S::Flutter, 0.65, 1.15);
