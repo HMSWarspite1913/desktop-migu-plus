@@ -96,9 +96,8 @@ impl Animator {
                 // The sulk-to-cry change crosses from seated to standing.
                 // Blend it slowly so the natural trigger never snaps upright.
                 Cry if !b.seated => 0.58,
-                Nap => 0.32,
                 Leap | Fix | Stand | Chase | Tiptoe | Cheer | Dance | Shy | Salute | Peek
-                | Stretch | Beckon | Twirl | Pout | Propeller => 0.19,
+                | Stretch | Beckon | Twirl | Propeller => 0.19,
                 _ => 0.26,
             };
             let f = ease(b.t + DT * 0.35, 0., duration) * b.pickup;
@@ -303,12 +302,6 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             pose
         }
         Cheer => r.looping("Jump", t * 1.45),
-        Nap => {
-            let lie = ease(t, 1.35, 2.05) * (1. - ease(t, 4.55, 5.25));
-            let mut pose = r.looping("Sit", t);
-            pose.blend(&r.sample("Idle", 0.), lie);
-            pose
-        }
         Hop => r.looping("Jump", t),
         Leap => r.sample("Jump", t * 1.32),
         Tiptoe => r.sample("Idle", 0.),
@@ -734,34 +727,14 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             mode = 1.;
             blush = 0.92;
         }
-        Nap => {
-            let yawn = beat(t, 0.12, 0.68, 1.38);
-            let lie = ease(t, 1.35, 2.15) * (1. - ease(t, 4.45, 5.25));
-            pitch = PRONE_PITCH * lie;
-            nod = -0.19 * yawn - 0.20 * lie;
-            turn = b.side * 0.38 * lie;
-            roll = 0.028 * oscillate(0.35) * lie;
-            squash = -0.045 * yawn
-                + 0.018 * oscillate(0.42) * lie
-                + 0.075 * beat(t, 1.85, 2.02, 2.25);
-            p.keys[2] = 0.85 * yawn;
-            blush = 0.42 + 0.20 * yawn;
-            if t > 2.05 && t < 4.55 {
-                mode = 5.;
-            } else if yawn > 0.35 {
-                mode = 1.;
-            } else if t >= 4.55 {
-                blink = blink.max(beat(t, 4.72, 4.86, 5.02));
-            }
-        }
         Shy => {
             let hide = ease(t, 0.12, 0.42) * (1. - ease(t, 2.05, 2.52));
             let wiggle = oscillate(2.2);
-            roll = 0.055 * wiggle * hide;
+            roll = 0.038 * wiggle * hide;
             tilt = 0.12 * oscillate(1.45) * hide;
-            nod = 0.13 * hide - 0.05 * ease(t, 1.85, 2.35);
+            nod = 0.08 * hide - 0.05 * ease(t, 1.85, 2.35);
             turn = -0.18 * b.side * hide + 0.18 * gx * (1. - hide);
-            squash = 0.032 * hide + 0.015 * wiggle.abs() * hide;
+            squash = if b.seated { 0. } else { 0.024 * hide };
             blush = 1.0;
             mode = if t < 1.82 { 7. } else { 1. };
         }
@@ -780,7 +753,7 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             let hide = ease(t, 0.08, 0.36) * (1. - ease(t, 1.12, 1.48));
             let pop = beat(t, 1.25, 1.58, 2.25);
             turn = -0.22 * b.side * hide + 0.34 * gx * (1. - 0.5 * hide);
-            nod = 0.16 * hide - 0.14 * gy * (1. - hide) - 0.06 * pop;
+            nod = 0.08 * hide - 0.14 * gy * (1. - hide) - 0.06 * pop;
             tilt = -b.side * 0.14 * hide + b.side * 0.18 * pop;
             roll = -b.side * 0.045 * hide + b.side * 0.035 * pop;
             squash = 0.048 * hide - 0.032 * pop;
@@ -836,18 +809,6 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             } else {
                 0.
             };
-        }
-        Pout => {
-            let huff = ease(t, 0.10, 0.40) * (1. - ease(t, 1.68, 2.18));
-            let glance = ease(t, 1.62, 2.12);
-            let wiggle = oscillate(2.1) * huff;
-            turn = -0.26 * b.side * huff + 0.30 * gx * glance;
-            nod = 0.14 * huff - 0.05 * glance;
-            tilt = 0.14 * wiggle - b.side * 0.08 * glance;
-            roll = 0.048 * wiggle;
-            squash = 0.042 * huff + 0.014 * wiggle.abs();
-            blush = 0.30 * huff + 0.65 * glance;
-            mode = if t < 1.68 { 3. } else { 7. };
         }
         Propeller => {
             let prep = beat(t, 0.02, 0.14, 0.28);
@@ -1009,10 +970,6 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.55,
                 0.25,
             ),
-            Pout => (
-                ease(t, 0.10, 0.40) * (1. - ease(t, 1.68, 2.18)) * 0.22,
-                -0.45,
-            ),
             Dance => {
                 let sway_w = ease(t, 1.15, 1.45) * (1. - ease(t, 2.85, 3.18));
                 let phase = TAU * 2.1 * (t - 1.15);
@@ -1028,7 +985,6 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                     (TAU * 2.4 * t).sin() * 0.4,
                 )
             }
-            Nap => (beat(t, 0.16, 0.68, 1.32) * 0.48, -0.35),
             Propeller => (
                 ease(t, 0.22, 0.48) * (1. - ease(t, 1.85, 2.20)) * 0.35,
                 (TAU * 2.6 * t).sin() * 0.3,
@@ -1089,7 +1045,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             .lerp(Vec3::new(side * 0.83, -0.22 + 0.09 * flick, 0.53), raise)
             .normalize();
         let to = to
-            .lerp(Vec3::new(side * 0.36, 0.18, 0.88), shy)
+            .lerp(Vec3::new(side * 0.62, -0.22, 0.75), shy)
             .normalize();
         let elbow = Quat::from_rotation_arc(old_upper, to);
         let to = Vec3::new(
@@ -1100,7 +1056,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 + 0.092 * seated
                 + if run {
                     0.031
-                } else if b.act == Lie || b.act == Nap {
+                } else if b.act == Lie {
                     0.036
                 } else {
                     0.
@@ -1121,7 +1077,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             )
             .normalize();
         let to = to
-            .lerp(Vec3::new(-side * 0.34, 0.88, 0.34), shy)
+            .lerp(Vec3::new(side * 0.18, 0.18, 0.96), shy)
             .normalize();
         let fore = Quat::from_rotation_arc(elbow * old_fore, to);
         // Give the inner seam of the padded sleeve clearance at the waist.
@@ -1134,14 +1090,18 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 .inverse()
                 .transform_vector3(Vec3::Z * (0.082 * clearance));
         }
-        let pad =
-            0.006 + 0.019 * seated + 0.007 * swing.abs() / 0.13 + 0.062 * raise + 0.046 * clearance;
+        let pad = 0.006
+            + 0.019 * seated
+            + 0.007 * swing.abs() / 0.13
+            + 0.062 * raise
+            + 0.046 * clearance
+            + 0.085 * shy;
         p.nodes[u].p += g[r.parent[u].unwrap()]
             .inverse()
             .transform_vector3(Vec3::new(
                 pad * side,
                 0.017 * raise,
-                0.097 * raise + 0.031 * clearance,
+                0.097 * raise + 0.031 * clearance + 0.145 * shy,
             ));
         r.turn(p, u, elbow);
         r.turn(p, f, fore);

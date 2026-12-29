@@ -341,19 +341,6 @@ impl Effects {
                     self.art.pop(M::Dust, side, 10);
                 }
             }
-            Nap => {
-                if at(0.30) {
-                    self.sound(S::Flutter, 0.68, 0.94);
-                }
-                if at(1.90) {
-                    self.sound(S::Plop, 0.62, 0.86);
-                }
-                if (2.10..4.45).contains(&t)
-                    && let Some(n) = every(2.20, 1.25)
-                {
-                    self.art.pop(M::Sleep, side * alternating(n), 28);
-                }
-            }
             Shy => {
                 if at(0.15) {
                     self.sound(S::Heart, 0.84, 1.08);
@@ -412,16 +399,6 @@ impl Effects {
                 if at(1.65) {
                     self.sound(S::Twinkle, 0.82, 1.18);
                     self.art.pop(M::Glints, -side, 14);
-                }
-            }
-            Pout => {
-                if at(0.18) {
-                    self.sound(S::Rustle, 0.76, 0.92);
-                    self.art.pop(M::WiggleHead, side, 11);
-                }
-                if at(1.72) {
-                    self.sound(S::Heart, 0.78, 1.04);
-                    self.art.pop(M::Love, -side, 16);
                 }
             }
             Propeller => {

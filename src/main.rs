@@ -1292,6 +1292,13 @@ impl Stage {
                 self.pet
                     .button(&self.rig, state == ElementState::Pressed, now);
             }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                self.pet.right_click(&self.rig);
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state.is_pressed() && !event.repeat =>
             {

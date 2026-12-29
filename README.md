@@ -42,17 +42,16 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Start at login | Turn on **Settings → Start on login**. Turn it off to stop launching at your next login. |
 | Cheer her up | Move the cursor back and forth in short strokes over her head. |
 | Mute or quit | Turn off **Settings → Sound effects** or choose **Quit Migu**. |
-| **Added in Plus** | (Each double-click triggers one at random) |
-| Dance | Double-click Migu to spin, groove, and hop lightly with floating music notes. |
-| Cheer | Double-click Migu to bounce happily and send out hearts to cheer you on. |
-| Nap | Double-click Migu to yawn first, then lie down for a quick cozy nap. |
-| Shy | Double-click Migu to blush, cover her face, and wiggle shyly aside. |
-| Salute | Double-click Migu to give a cheerful salute, then wave with a smile. |
-| Peek | Double-click Migu to hide and peek out, then pop up with a cute wink. |
-| Stretch | Double-click Migu to sway gently and enjoy a big, relaxing stretch. |
-| Beckon | Double-click Migu to tilt her head, smile, and gently beckon you over. |
-| Twirl | Double-click Migu to twirl in place, get slightly dizzy, and steady herself. |
-| Pout | Double-click Migu to turn away in a pout, then sneak a glance back. |
+| **Added in Plus** | (Each right-click triggers one at random) |
+| Dance | Spins, grooves, and hops lightly with floating music notes. |
+| Cheer | Bounces happily and sends out hearts to cheer you on. |
+| Shy | Blushes, covers her face, and wiggles shyly aside. |
+| Salute | Gives a cheerful salute, then waves with a smile. |
+| Peek | Hides and peeks out, then pops up with a cute wink. |
+| Stretch | Sways gently and enjoys a big, relaxing stretch. |
+| Beckon | Tilts her head, smiles, and gently beckons you over. |
+| Twirl | Twirls in place, gets slightly dizzy, and steadies herself. |
+| Spin & Pop | Spins her hair ornaments like little pinwheels (or launches her Santa hat spinning into the air in Santa mode). |
 
 **Added in Plus settings**: Extra **300%** and **500%** options under **Settings → Size** (press `S` in windowed mode to cycle through all six sizes); switch between **20 FPS, 60 FPS, or 120 FPS** under **Settings → Frame rate** (defaults to 60 FPS).
 

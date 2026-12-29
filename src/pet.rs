@@ -216,6 +216,11 @@ impl Pet {
             self.pointer.release(t, &mut self.brain);
         }
     }
+    pub fn right_click(&mut self, r: &Rig) {
+        if let Some(hit) = self.brain.pointer.and_then(|q| self.drawing.pick(r, q)) {
+            self.brain.respond(crate::brain::Intent::RightClick(hit));
+        }
+    }
     pub fn cancel(&mut self) {
         if let Some(hit) = self.brain.tail_grip {
             self.tails.release(hit.part);

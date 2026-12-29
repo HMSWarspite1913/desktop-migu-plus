@@ -1,7 +1,7 @@
 //! Runtime reader for the supplied Miku Plush asset. Positions are in GLB metres,
 //! +Y up, +Z out of the screen. Every part shares the same skin.
 use anyhow::{Context, Result, ensure};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
 use std::{collections::HashMap, ops::Range};
 
@@ -150,6 +150,7 @@ struct Leg {
 pub struct Rig {
     pub santa: bool,
     bell_pin: Option<Vec3>,
+    clasp_axles: [(Vec3, Vec3); 2],
     legs: [Leg; 2],
     pub rest: Pose,
     pub order: Vec<usize>,
@@ -512,9 +513,43 @@ impl Rig {
                 bind_lengths: [hip.distance(knee), knee.distance(foot)],
             }
         });
+        let clasp_axles = if outfit.is_some() {
+            [(Vec3::ZERO, Vec3::X); 2]
+        } else {
+            std::array::from_fn(|idx| {
+                let range = parts[CLASPS[idx]].vertices.clone();
+                let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+                for v in &skin[range.clone()] {
+                    lo = lo.min(v.bind);
+                    hi = hi.max(v.bind);
+                }
+                let center = (lo + hi) * 0.5;
+                let mut c = [Vec3::ZERO; 3];
+                for v in &skin[range] {
+                    let d = v.bind - center;
+                    c[0] += d * d.x;
+                    c[1] += d * d.y;
+                    c[2] += d * d.z;
+                }
+                let cov = Mat3::from_cols(c[0], c[1], c[2]);
+                let sign = if idx == 0 { 1. } else { -1. };
+                let mut axis = Vec3::new(sign, 0.2, 0.).normalize();
+                if cov.determinant().abs() > 1e-12 {
+                    let inv = cov.inverse();
+                    for _ in 0..20 {
+                        axis = (inv * axis).normalize();
+                    }
+                }
+                if axis.x * sign < 0. {
+                    axis = -axis;
+                }
+                (center, axis)
+            })
+        };
         Ok(Self {
             santa: outfit.is_some(),
             bell_pin,
+            clasp_axles,
             legs,
             rest,
             parent,
@@ -620,17 +655,14 @@ impl Rig {
                 }
             }
         } else {
-            let head_pos = head.w_axis.truncate();
             for (idx, id) in CLASPS.into_iter().enumerate() {
                 let range = self.parts[id].vertices.clone();
-                let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-                for &pt in &points[range.clone()] {
-                    lo = lo.min(pt);
-                    hi = hi.max(pt);
-                }
-                let center = (lo + hi) * 0.5;
+                let (node, inv) = self.joints[self.skin[range.start].joints[0] as usize];
+                let xform = g[node] * inv;
+                let (bind_center, bind_axis) = self.clasp_axles[idx];
+                let center = xform.transform_point3(bind_center);
+                let axis = xform.transform_vector3(bind_axis).normalize();
                 let dir = if idx == 0 { 1. } else { -1. };
-                let axis = (center - head_pos).try_normalize().unwrap_or(up);
                 let rot = Quat::from_axis_angle(axis, spin * dir);
                 for pt in &mut points[range] {
                     *pt = center + rot * (*pt - center);

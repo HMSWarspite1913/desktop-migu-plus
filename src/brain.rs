@@ -83,24 +83,21 @@ pub enum Action {
     Delight,
     Dance,
     Cheer,
-    Nap,
     Shy,
     Salute,
     Peek,
     Stretch,
     Beckon,
     Twirl,
-    Pout,
     Propeller,
 }
 use Action::*;
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 41] = [
         Rest, Rise, Stand, Sit, Watch, Wave, Walk, Run, Skip, Hop, Lie, Flop, Notice, Chase, Trip,
         Tiptoe, Leap, Hang, Pant, Pat, Poke, Press, Brush, Fix, Hold, Drop, Land, Stamp, Sulk, Cry,
-        Delight, Bump, Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout,
-        Propeller,
+        Delight, Bump, Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller,
     ];
     pub fn travels(self) -> bool {
         self == Walk || self.runs()
@@ -134,7 +131,7 @@ pub enum Intent {
     Shake(f32),
     Release(Vec2),
     Cancel,
-    DoubleClick(Hit),
+    RightClick(Hit),
 }
 #[derive(Clone, Copy)]
 pub struct Feelings {
@@ -523,14 +520,12 @@ impl Brain {
             Hang => 4.1 + 1.7 * u,
             Dance => 3.2,
             Cheer => 2.5,
-            Nap => 5.4,
             Shy => 2.6,
             Salute => 2.4,
             Peek => 2.4,
             Stretch => 2.8,
             Beckon => 2.2,
             Twirl => 2.6,
-            Pout => 2.5,
             Propeller => 2.6,
             _ => 0.,
         };
@@ -560,11 +555,11 @@ impl Brain {
             self.speed = 0.;
         }
         match next {
-            Rest | Watch | Sit | Pant | Sulk | Lie | Land | Nap => self.seated = true,
+            Rest | Watch | Sit | Pant | Sulk | Lie | Land => self.seated = true,
             // Keep the landing pose through the tears. After a sulk she stands up.
             Cry => self.seated = old == Land,
             Stand | Walk | Run | Skip | Hop | Wave | Chase | Rise | Hang | Leap | Tiptoe | Hold
-            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl => {
+            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl | Shy | Peek => {
                 self.seated = false
             }
             _ => {}
@@ -594,12 +589,6 @@ impl Brain {
             }
             Stretch => {
                 self.mood.fatigue = (self.mood.fatigue - 0.18).max(0.);
-            }
-            Pout => {
-                self.mood.irritation = (self.mood.irritation * 0.5).max(0.);
-            }
-            Nap => {
-                self.mood.fatigue = (self.mood.fatigue - 0.35).max(0.);
             }
             Hang => {
                 self.next_meet = self.clock + 9.;
@@ -769,14 +758,14 @@ impl Brain {
                     self.enter(Poke);
                 }
             }
-            I::DoubleClick(hit) if !matches!(self.act, Drop | Fix | Hold | Hang) => {
+            I::RightClick(hit) if !matches!(self.act, Drop | Fix | Hold | Hang) => {
                 self.pokes = 0;
                 self.dent = None;
                 self.mood.irritation = 0.;
                 self.mood.joy = (self.mood.joy + 0.35).min(1.);
                 self.side = if hit.pos.x < self.x { -1. } else { 1. };
                 let pool = [
-                    Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout, Propeller,
+                    Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller,
                 ];
                 let mut idx = (self.random() * pool.len() as f32) as usize % pool.len();
                 if Some(pool[idx]) == self.last_trick {
@@ -1106,9 +1095,6 @@ impl Brain {
             Hold | Drop => 0.14 * self.sway,
             Hang => 0.76 * self.sway,
             Wave => self.look.x * 0.62,
-            Nap => {
-                -self.side * 0.95 * ease(self.t, 1.35, 2.15) * (1. - ease(self.t, 4.45, 5.25))
-            }
             Dance => 0.32 * (TAU * 1.05 * (self.t - 1.30)).sin(),
             Cheer => self.look.x * 0.35,
             Shy => -self.side * 0.22 + self.look.x * 0.14,
@@ -1123,10 +1109,6 @@ impl Brain {
                     + 0.18
                         * (TAU * 2.5 * (self.t - 1.50).max(0.)).sin()
                         * beat(self.t, 1.48, 1.78, 2.28)
-            }
-            Pout => {
-                -self.side * 0.62 * ease(self.t, 0.10, 0.42) * (1. - ease(self.t, 1.68, 2.20))
-                    + self.look.x * 0.28
             }
             Propeller => self.look.x * 0.30,
             Notice | Rest | Watch | Stand => self.look.x * 0.51 + 0.11,
@@ -1388,9 +1370,8 @@ impl Brain {
             Pat if self.clock >= self.pat_until => self.enter(Delight),
             Poke if t > 0.49 => self.enter(if self.seated { Rest } else { Stand }),
             Delight if t >= self.end => self.enter(if self.seated { Watch } else { Stand }),
-            Dance | Cheer | Salute | Twirl if t >= self.end => self.enter(Stand),
-            Nap if t >= self.end => self.enter(Rest),
-            Shy | Peek | Stretch | Beckon | Pout | Propeller if t >= self.end => {
+            Dance | Cheer | Salute | Twirl | Shy | Peek if t >= self.end => self.enter(Stand),
+            Stretch | Beckon | Propeller if t >= self.end => {
                 self.enter(if self.seated { Rest } else { Stand })
             }
             a if a.calm()
