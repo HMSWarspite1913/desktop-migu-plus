@@ -38,12 +38,23 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Turn off shake to call | Turn off **Settings → Shake mouse to call**. This applies to all Migus and stays off when you reopen the app. |
 | Move to another monitor | Pick her up and drag her across. She can also cross screens while hanging from your cursor. |
 | Sit on a window | Let go when her feet are just above the top edge. She moves with the window. |
-| Change her size | Choose 50%, 100%, 150%, 200%, 300% or 500% under **Settings → Size** in the menu bar or tray. |
-| Change frame rate | Choose 20 FPS, 60 FPS or 120 FPS under **Settings → Frame rate** in the menu bar or tray (defaults to 60 FPS). |
+| Change her size | Choose 50%, 100%, 150% or 200% under **Settings → Size** in the menu bar or tray. |
 | Start at login | Turn on **Settings → Start on login**. Turn it off to stop launching at your next login. |
 | Cheer her up | Move the cursor back and forth in short strokes over her head. |
-| Trigger extra actions | Double-click Migu to randomly play one of 10 extra actions: Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, or Pout. |
 | Mute or quit | Turn off **Settings → Sound effects** or choose **Quit Migu**. |
+| **Added in Plus** | (Each double-click triggers one at random) |
+| Dance | Double-click Migu to spin, groove, and hop lightly with floating music notes. |
+| Cheer | Double-click Migu to bounce happily and send out hearts to cheer you on. |
+| Nap | Double-click Migu to yawn first, then lie down for a quick cozy nap. |
+| Shy | Double-click Migu to blush, cover her face, and wiggle shyly aside. |
+| Salute | Double-click Migu to give a cheerful salute, then wave with a smile. |
+| Peek | Double-click Migu to hide and peek out, then pop up with a cute wink. |
+| Stretch | Double-click Migu to sway gently and enjoy a big, relaxing stretch. |
+| Beckon | Double-click Migu to tilt her head, smile, and gently beckon you over. |
+| Twirl | Double-click Migu to twirl in place, get slightly dizzy, and steady herself. |
+| Pout | Double-click Migu to turn away in a pout, then sneak a glance back. |
+
+**Added in Plus settings**: Extra **300%** and **500%** options under **Settings → Size** (press `S` in windowed mode to cycle through all six sizes); switch between **20 FPS, 60 FPS, or 120 FPS** under **Settings → Frame rate** (defaults to 60 FPS).
 
 On macOS, Windows and X11, Migu starts on the monitor you last carried her to, or on your primary monitor if that one is disconnected. If you disconnect her monitor, she moves to a remaining screen. On Wayland, the compositor chooses the display.
 
