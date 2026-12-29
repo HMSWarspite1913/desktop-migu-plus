@@ -16,12 +16,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build release archives
+  prepare:
+    name: Prepare release tag
     if: github.event.deleted != true && github.event.release.prerelease != true
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - name: Choose release tag
         id: release
@@ -35,39 +36,46 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
+  build-windows:
+    name: Build Windows package
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Install Windows target
-        run: rustup target add x86_64-pc-windows-gnu
+      - name: Install Windows cross-compile tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 zip unzip
 
-      - name: Install Windows linker
-        run: brew install mingw-w64
+      - name: Install Rust and Windows target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
 
-      - name: Package macOS and Windows
+      - name: Package Windows
         env:
-          MIGU_VERSION: ${{ steps.release.outputs.version }}
+          MIGU_VERSION: ${{ needs.prepare.outputs.version }}
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
         run: |
-          tools/package.sh
           tools/package-windows.sh
-          unzip -t dist/Desktop-Migu-macOS-arm64.zip
           unzip -t dist/Desktop-Migu-Windows-x64.zip
 
-      - name: Upload release archives
+      - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ steps.release.outputs.tag }}
-          path: |
-            dist/Desktop-Migu-macOS-arm64.zip
-            dist/Desktop-Migu-Windows-x64.zip
+          name: windows-${{ needs.prepare.outputs.tag }}
+          path: dist/Desktop-Migu-Windows-x64.zip
           if-no-files-found: error
           retention-days: 1
 
   build-linux:
     name: Build Linux packages
-    needs: build
+    needs: prepare
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
@@ -103,7 +111,7 @@ jobs:
         env:
           APPIMAGETOOL: ${{ runner.temp }}/squashfs-root/AppRun
           APPIMAGE_RUNTIME: ${{ runner.temp }}/runtime-x86_64
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
         run: |
           export MIGU_VERSION="${TAG#v}"
@@ -116,37 +124,73 @@ jobs:
       - name: Upload Linux packages
         uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ needs.build.outputs.tag }}
+          name: linux-${{ needs.prepare.outputs.tag }}
           path: |
             dist/Desktop-Migu-Linux-x64.tar.gz
             dist/Desktop-Migu-x86_64.AppImage
           if-no-files-found: error
           retention-days: 1
 
+  build-macos:
+    name: Build macOS package
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Package macOS
+        env:
+          MIGU_VERSION: ${{ needs.prepare.outputs.version }}
+          MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
+        run: |
+          tools/package.sh
+          unzip -t dist/Desktop-Migu-macOS-arm64.zip
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ needs.prepare.outputs.tag }}
+          path: dist/Desktop-Migu-macOS-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
   sign-updates:
     name: Sign update archives
-    needs: [build, build-linux]
-    if: vars.MIGU_UPDATE_PUBLIC_KEY != ''
+    needs: [prepare, build-windows, build-linux, build-macos]
+    if: >-
+      always() && !cancelled() && vars.MIGU_UPDATE_PUBLIC_KEY != '' &&
+      (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     environment: UpdateSigning
     steps:
-      - name: Download release archives
+      - name: Download Windows package
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: release-${{ needs.build.outputs.tag }}
+          name: windows-${{ needs.prepare.outputs.tag }}
           path: dist
 
       - name: Download Linux packages
+        if: needs.build-linux.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: linux-${{ needs.build.outputs.tag }}
+          name: linux-${{ needs.prepare.outputs.tag }}
+          path: dist
+
+      - name: Download macOS package
+        if: needs.build-macos.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-${{ needs.prepare.outputs.tag }}
           path: dist
 
       - name: Verify signing key and sign archives
         env:
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
           MIGU_UPDATE_SIGNING_KEY: ${{ secrets.MIGU_UPDATE_SIGNING_KEY }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -eu
           test -n "$MIGU_UPDATE_SIGNING_KEY"
@@ -161,65 +205,87 @@ jobs:
           ssh-keygen -lf "$public" >/dev/null
           test "$(ssh-keygen -y -P '' -f "$key" | awk '{ print $1 " " $2 }')" = "$(cat "$public")"
           for file in dist/Desktop-Migu-macOS-arm64.zip dist/Desktop-Migu-Windows-x64.zip dist/Desktop-Migu-Linux-x64.tar.gz dist/Desktop-Migu-x86_64.AppImage; do
-            ssh-keygen -Y sign -q -f "$key" -n "desktop-migu/$TAG/${file##*/}" "$file"
+            if [ -f "$file" ]; then
+              ssh-keygen -Y sign -q -f "$key" -n "desktop-migu/$TAG/${file##*/}" "$file"
+            fi
           done
 
       - name: Upload archive signatures
         uses: actions/upload-artifact@v4
         with:
-          name: signed-release-${{ needs.build.outputs.tag }}
-          path: |
-            dist/Desktop-Migu-macOS-arm64.zip.sig
-            dist/Desktop-Migu-Windows-x64.zip.sig
-            dist/Desktop-Migu-Linux-x64.tar.gz.sig
-            dist/Desktop-Migu-x86_64.AppImage.sig
+          name: signed-release-${{ needs.prepare.outputs.tag }}
+          path: dist/*.sig
           if-no-files-found: error
           retention-days: 1
 
   publish:
     name: Publish GitHub Release
-    needs: [build, build-linux, sign-updates]
+    needs: [prepare, build-windows, build-linux, build-macos, sign-updates]
     if: >-
-      !cancelled() && needs.build.result == 'success' && needs.build-linux.result == 'success' &&
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success') &&
       (needs.sign-updates.result == 'success' || needs.sign-updates.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download release archives
+      - name: Download Windows package
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: release-${{ needs.build.outputs.tag }}
+          name: windows-${{ needs.prepare.outputs.tag }}
           path: dist
 
       - name: Download Linux packages
+        if: needs.build-linux.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: linux-${{ needs.build.outputs.tag }}
+          name: linux-${{ needs.prepare.outputs.tag }}
+          path: dist
+
+      - name: Download macOS package
+        if: needs.build-macos.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-${{ needs.prepare.outputs.tag }}
           path: dist
 
       - name: Download archive signatures
-        if: vars.MIGU_UPDATE_PUBLIC_KEY != ''
+        if: vars.MIGU_UPDATE_PUBLIC_KEY != '' && needs.sign-updates.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: signed-release-${{ needs.build.outputs.tag }}
+          name: signed-release-${{ needs.prepare.outputs.tag }}
           path: dist
 
       - name: Verify release archives
         env:
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -eu
-          unzip -t dist/Desktop-Migu-macOS-arm64.zip
-          unzip -t dist/Desktop-Migu-Windows-x64.zip
-          test -s dist/Desktop-Migu-x86_64.AppImage
-          tar -tzf dist/Desktop-Migu-Linux-x64.tar.gz >/dev/null
+          candidates=(
+            dist/Desktop-Migu-macOS-arm64.zip
+            dist/Desktop-Migu-Windows-x64.zip
+            dist/Desktop-Migu-Linux-x64.tar.gz
+            dist/Desktop-Migu-x86_64.AppImage
+          )
+          found=0
+          for file in "${candidates[@]}"; do
+            [ -f "$file" ] || continue
+            found=1
+            case "$file" in
+              *.zip) unzip -t "$file" ;;
+              *.tar.gz) tar -tzf "$file" >/dev/null ;;
+              *.AppImage) test -s "$file" ;;
+            esac
+          done
+          test "$found" -eq 1
           if [ -n "$MIGU_UPDATE_PUBLIC_KEY" ]; then
             allowed="$RUNNER_TEMP/migu-update-allowed-signers"
             printf '%s\n' "$MIGU_UPDATE_PUBLIC_KEY" | awk 'NR == 1 && NF >= 2 { print "desktop-migu " $1 " " $2 }' > "$allowed"
             test "$(wc -l < "$allowed")" -eq 1
-            for file in dist/Desktop-Migu-macOS-arm64.zip dist/Desktop-Migu-Windows-x64.zip dist/Desktop-Migu-Linux-x64.tar.gz dist/Desktop-Migu-x86_64.AppImage; do
+            for file in "${candidates[@]}"; do
+              [ -f "$file" ] || continue
               ssh-keygen -Y verify -f "$allowed" -I desktop-migu -n "desktop-migu/$TAG/${file##*/}" -s "$file.sig" < "$file"
             done
           fi
@@ -229,28 +295,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           MIGU_UPDATE_PUBLIC_KEY: ${{ vars.MIGU_UPDATE_PUBLIC_KEY }}
         run: |
           set -eu
-          mac=dist/Desktop-Migu-macOS-arm64.zip
-          windows=dist/Desktop-Migu-Windows-x64.zip
-          linux=dist/Desktop-Migu-Linux-x64.tar.gz
-          appimage=dist/Desktop-Migu-x86_64.AppImage
-          archives=("$mac" "$windows" "$linux" "$appimage")
-          files=("${archives[@]}")
-          if [ -n "$MIGU_UPDATE_PUBLIC_KEY" ]; then
-            files+=("$mac.sig" "$windows.sig" "$linux.sig" "$appimage.sig")
-          fi
+          candidates=(
+            dist/Desktop-Migu-macOS-arm64.zip
+            dist/Desktop-Migu-Windows-x64.zip
+            dist/Desktop-Migu-Linux-x64.tar.gz
+            dist/Desktop-Migu-x86_64.AppImage
+          )
+          archives=()
+          files=()
+          for file in "${candidates[@]}"; do
+            if [ -f "$file" ]; then
+              archives+=("$file")
+              files+=("$file")
+              if [ -n "$MIGU_UPDATE_PUBLIC_KEY" ]; then
+                files+=("$file.sig")
+              fi
+            fi
+          done
+          test "${#archives[@]}" -gt 0
           if ! release=$(gh release view "$TAG" --json isDraft,isPrerelease,assets); then
             test "$EVENT" = push
-            # These archives were verified above. Their signatures are created
-            # by the protected signing job from the same local files.
             gh release create "$TAG" "${files[@]}" --verify-tag --generate-notes
             exit 0
           fi
 
-          # A release created in GitHub's UI may already have some files.
+          # A release created in GitHub's UI or a partial run may already have some files.
           jq -e '(.isDraft or .isPrerelease) | not' <<< "$release" >/dev/null
           existing=$(mktemp -d)
           trap 'rm -rf "$existing"' EXIT
@@ -274,8 +347,6 @@ jobs:
                 gh release download "$TAG" --pattern "${signature##*/}" --dir "$existing"
                 signature="$existing/${signature##*/}"
               fi
-              # Verify the exact pair that would appear on the release, including
-              # any existing files. Never sign a downloaded archive.
               ssh-keygen -Y verify -f "$RUNNER_TEMP/migu-update-allowed-signers" -I desktop-migu -n "desktop-migu/$TAG/${file##*/}" -s "$signature" < "$archive"
             fi
           done

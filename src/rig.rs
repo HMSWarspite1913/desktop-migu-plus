@@ -8,6 +8,7 @@ use std::{collections::HashMap, ops::Range};
 const MODEL: &[u8] = include_bytes!("../assets/models/miku-plush.glb");
 const SANTA: &[u8] = include_bytes!("../assets/models/santa.glb");
 const HAT: usize = 9;
+const CLASPS: [usize; 2] = [9, 10];
 // Reference dimensions for interactions and framing. The GLB supplies the pose scales.
 pub const HEAD_SCALE: f32 = 1.14;
 pub const BODY_SCALE: f32 = 0.82;
@@ -598,6 +599,43 @@ impl Rig {
         let swing = Quat::from_axis_angle(chest.z_axis.truncate().normalize(), angle);
         for p in &mut points[bell] {
             *p = pin + swing * (*p - pin);
+        }
+    }
+    pub fn spin_headpiece(&self, g: &[Mat4], points: &mut [Vec3], spin: f32, lift: f32) {
+        let head = g[self.id("Head")];
+        let up = head.y_axis.truncate().normalize();
+        if self.santa {
+            let cap = self.parts[HAT].vertices.clone();
+            let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+            for &pt in &points[cap] {
+                lo = lo.min(pt);
+                hi = hi.max(pt);
+            }
+            let center = (lo + hi) * 0.5;
+            let rot = Quat::from_axis_angle(up, spin);
+            let offset = up * lift;
+            for id in CLASPS {
+                for pt in &mut points[self.parts[id].vertices.clone()] {
+                    *pt = center + rot * (*pt - center) + offset;
+                }
+            }
+        } else {
+            let head_pos = head.w_axis.truncate();
+            for (idx, id) in CLASPS.into_iter().enumerate() {
+                let range = self.parts[id].vertices.clone();
+                let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+                for &pt in &points[range.clone()] {
+                    lo = lo.min(pt);
+                    hi = hi.max(pt);
+                }
+                let center = (lo + hi) * 0.5;
+                let dir = if idx == 0 { 1. } else { -1. };
+                let axis = (center - head_pos).try_normalize().unwrap_or(up);
+                let rot = Quat::from_axis_angle(axis, spin * dir);
+                for pt in &mut points[range] {
+                    *pt = center + rot * (*pt - center);
+                }
+            }
         }
     }
     pub fn deform(&self, p: &Pose, g: &[Mat4], out: &mut [Vec3]) {

@@ -518,6 +518,7 @@ impl Voice {
             Beckon if n == beat_at(0.14) => self.speak(&[WELCOME_01, WAVE_01, WAVE_02]),
             Twirl if n == beat_at(0.22) => self.speak(&[SKIP_01, SKIP_02, LAUGH_01, LAUGH_05]),
             Pout if n == beat_at(0.14) => self.speak(&[SULK_01, SULK_02, CHIRP_12]),
+            Propeller if n == beat_at(0.22) => self.speak(&[HOP_01, HOP_02, LAUGH_01, LAUGH_05]),
             _ => {}
         }
     }

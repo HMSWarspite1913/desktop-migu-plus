@@ -91,14 +91,16 @@ pub enum Action {
     Beckon,
     Twirl,
     Pout,
+    Propeller,
 }
 use Action::*;
 impl Action {
     #[cfg(test)]
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Rest, Rise, Stand, Sit, Watch, Wave, Walk, Run, Skip, Hop, Lie, Flop, Notice, Chase, Trip,
         Tiptoe, Leap, Hang, Pant, Pat, Poke, Press, Brush, Fix, Hold, Drop, Land, Stamp, Sulk, Cry,
         Delight, Bump, Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout,
+        Propeller,
     ];
     pub fn travels(self) -> bool {
         self == Walk || self.runs()
@@ -529,6 +531,7 @@ impl Brain {
             Beckon => 2.2,
             Twirl => 2.6,
             Pout => 2.5,
+            Propeller => 2.6,
             _ => 0.,
         };
         if self.manual || matches!(next, Drop | Hold | Hang) {
@@ -582,7 +585,7 @@ impl Brain {
                     self.mood.irritation = 0.;
                 }
             }
-            Dance | Cheer | Twirl => {
+            Dance | Cheer | Twirl | Propeller => {
                 self.mood.joy = 1.;
                 self.mood.irritation = 0.;
             }
@@ -773,7 +776,7 @@ impl Brain {
                 self.mood.joy = (self.mood.joy + 0.35).min(1.);
                 self.side = if hit.pos.x < self.x { -1. } else { 1. };
                 let pool = [
-                    Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout,
+                    Dance, Cheer, Nap, Shy, Salute, Peek, Stretch, Beckon, Twirl, Pout, Propeller,
                 ];
                 let mut idx = (self.random() * pool.len() as f32) as usize % pool.len();
                 if Some(pool[idx]) == self.last_trick {
@@ -1125,6 +1128,7 @@ impl Brain {
                 -self.side * 0.62 * ease(self.t, 0.10, 0.42) * (1. - ease(self.t, 1.68, 2.20))
                     + self.look.x * 0.28
             }
+            Propeller => self.look.x * 0.30,
             Notice | Rest | Watch | Stand => self.look.x * 0.51 + 0.11,
             Pant | Tiptoe | Leap => self.look.x * 0.28,
             _ => 0.,
@@ -1386,7 +1390,7 @@ impl Brain {
             Delight if t >= self.end => self.enter(if self.seated { Watch } else { Stand }),
             Dance | Cheer | Salute | Twirl if t >= self.end => self.enter(Stand),
             Nap if t >= self.end => self.enter(Rest),
-            Shy | Peek | Stretch | Beckon | Pout if t >= self.end => {
+            Shy | Peek | Stretch | Beckon | Pout | Propeller if t >= self.end => {
                 self.enter(if self.seated { Rest } else { Stand })
             }
             a if a.calm()

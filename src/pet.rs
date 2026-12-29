@@ -439,6 +439,9 @@ impl Pet {
             if r.santa {
                 r.swing_bell(&g, mesh, self.bell.angle);
             }
+            if a.headpiece_spin.abs() > 1e-4 || a.headpiece_lift.abs() > 1e-4 {
+                r.spin_headpiece(&g, mesh, a.headpiece_spin, a.headpiece_lift);
+            }
             view.stage_mesh(r, mesh);
             if let Some(pin) = mitts {
                 crate::contact::cuffs(r, mesh, pin.x);

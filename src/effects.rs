@@ -424,6 +424,19 @@ impl Effects {
                     self.art.pop(M::Love, -side, 16);
                 }
             }
+            Propeller => {
+                if at(0.22) {
+                    self.sound(S::Flutter, 0.84, 1.24);
+                    self.art.pop(M::Glints, side, 16);
+                }
+                if at(0.68) {
+                    self.sound(S::Jingle, 0.78, 1.18);
+                }
+                if at(2.12) {
+                    self.sound(S::Twinkle, 0.80, 1.14);
+                    self.art.pop(M::Glints, -side, 14);
+                }
+            }
             _ => {}
         }
         // Keep a simultaneous footfall or impact. A soft swing is quieter

@@ -37,6 +37,8 @@ pub struct Acting {
     pub squash: f32,
     pub height: f32,
     pub reach: f32,
+    pub headpiece_spin: f32,
+    pub headpiece_lift: f32,
 }
 impl Acting {
     fn blend_from(&mut self, old: &Self, t: f32) {
@@ -59,6 +61,8 @@ impl Acting {
             (&mut self.squash, old.squash),
             (&mut self.height, old.height),
             (&mut self.reach, old.reach),
+            (&mut self.headpiece_spin, old.headpiece_spin),
+            (&mut self.headpiece_lift, old.headpiece_lift),
         ] {
             *v += t * (a - *v);
         }
@@ -94,7 +98,7 @@ impl Animator {
                 Cry if !b.seated => 0.58,
                 Nap => 0.32,
                 Leap | Fix | Stand | Chase | Tiptoe | Cheer | Dance | Shy | Salute | Peek
-                | Stretch | Beckon | Twirl | Pout => 0.19,
+                | Stretch | Beckon | Twirl | Pout | Propeller => 0.19,
                 _ => 0.26,
             };
             let f = ease(b.t + DT * 0.35, 0., duration) * b.pickup;
@@ -845,6 +849,21 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             blush = 0.30 * huff + 0.65 * glance;
             mode = if t < 1.68 { 3. } else { 7. };
         }
+        Propeller => {
+            let prep = beat(t, 0.02, 0.14, 0.28);
+            let active = ease(t, 0.18, 0.42) * (1. - ease(t, 1.92, 2.28));
+            let hover = ease(t, 0.22, 0.72) * (1. - ease(t, 1.50, 2.12));
+            let land = beat(t, 2.06, 2.20, 2.38);
+            let bob = (TAU * 2.6 * t).sin() * hover;
+            lift = 0.034 * beat(t, 0.14, 0.30, 0.54);
+            squash = 0.048 * prep - 0.028 * beat(t, 0.20, 0.38, 0.62) + 0.036 * land;
+            nod = -0.17 * hover + 0.05 * prep + 0.06 * land;
+            tilt = b.side * 0.09 * active + 0.04 * bob;
+            roll = b.side * 0.032 * active;
+            turn = 0.28 * gx;
+            blush = 0.50 * active + 0.25 * land;
+            mode = if t >= 0.22 && t < 2.25 { 1. } else { 0. };
+        }
     }
     if b.dizzy() {
         let mut wobble = ease(b.spin.dizzy, 0., 0.77) * (dizzy_phase(b) * 2.).sin();
@@ -880,6 +899,17 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
     // sampled with the pose, independently of fast turns of the whole doll.
     let eye = if mode == 8. { dizzy_phase(b) } else { gx };
     let expression = if act == Cry { tears } else { p.keys[2] };
+    let (headpiece_spin, headpiece_lift) = if act == Propeller {
+        let hover = ease(t, 0.22, 0.72) * (1. - ease(t, 1.50, 2.12));
+        let land = beat(t, 2.06, 2.20, 2.38);
+        let bob = (TAU * 2.6 * t).sin() * hover;
+        (
+            b.side * 6.0 * TAU * ease(t, 0.18, 2.18),
+            0.40 * hover + 0.026 * bob + 0.035 * land,
+        )
+    } else {
+        (0., 0.)
+    };
     Acting {
         face: [mode, eye, blush, expression],
         pose: p,
@@ -888,6 +918,8 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
         squash,
         height: lift,
         reach,
+        headpiece_spin,
+        headpiece_lift,
     }
 }
 
@@ -942,7 +974,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             Skip | Dance | Cheer | Twirl => 0.089,
             Stamp => 0.035,
             Hold => 0.02,
-            Pat | Delight | Salute | Beckon => 0.023,
+            Pat | Delight | Salute | Beckon | Propeller => 0.028,
             _ => 0.,
         };
         // Raise one sleeve from the side. The wrist lags the shoulder
@@ -997,6 +1029,10 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 )
             }
             Nap => (beat(t, 0.16, 0.68, 1.32) * 0.48, -0.35),
+            Propeller => (
+                ease(t, 0.22, 0.48) * (1. - ease(t, 1.85, 2.20)) * 0.35,
+                (TAU * 2.6 * t).sin() * 0.3,
+            ),
             _ => (0., 0.),
         };
         let wrist = if b.act == Wave && waving {
