@@ -172,6 +172,7 @@ jobs:
   build-macos:
     name: Build macOS package
     needs: prepare
+    if: false # Skipped for this release
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
