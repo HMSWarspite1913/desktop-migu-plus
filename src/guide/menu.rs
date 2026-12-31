@@ -690,7 +690,8 @@ impl Menu {
             let next = match key {
                 NamedKey::Escape | NamedKey::ArrowLeft
                     if self.choosing_size()
-                        && (*key == NamedKey::Escape || index.is_none_or(|i| i % 2 != 0)) =>
+                        && (*key == NamedKey::Escape
+                            || index.is_none_or(|i| i > 0 && (i - 1) % 3 == 0)) =>
                 {
                     return Some(Action::Open(Page::Main));
                 }
@@ -703,13 +704,13 @@ impl Menu {
                 NamedKey::End => last,
                 NamedKey::ArrowDown if self.choosing_size() => index.map_or(1, |i| match i {
                     0 => 1,
-                    1 | 2 => i + 2,
+                    1..=3 => i + 3,
                     _ => 0,
                 }),
                 NamedKey::ArrowUp if self.choosing_size() => index.map_or(last, |i| match i {
                     0 => last,
-                    1 | 2 => 0,
-                    _ => i - 2,
+                    1..=3 => 0,
+                    _ => i - 3,
                 }),
                 NamedKey::ArrowRight | NamedKey::Tab | NamedKey::ArrowDown => {
                     index.map_or(0, |i| (i + 1) % self.items.len())

@@ -885,7 +885,7 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
                 Skip => 0.089,
                 Stamp => 0.035,
                 Hold => 0.02,
-                Pat | Delight => 0.028,
+                Pat | Delight => 0.023,
                 _ => 0.,
             },
             |pa| pa.spread,
