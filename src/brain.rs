@@ -95,9 +95,7 @@ pub enum Action {
     Hula,
 }
 use Action::*;
-const TRICKS: &[Action] = &[
-    Dance, Cheer, Shy, Salute, Peek, Stretch, Beckon, Twirl, Propeller, Blow, Wink, Hula,
-];
+use crate::plus_actions::{self, TRICKS};
 impl Action {
     #[cfg(test)]
     pub const ALL: [Self; 44] = [
@@ -530,18 +528,7 @@ impl Brain {
             Delight => 1.22,
             Walk | Run | Skip | Chase => 10.,
             Hang => 4.1 + 1.7 * u,
-            Dance => 3.2,
-            Cheer => 2.5,
-            Shy => 2.6,
-            Salute => 2.4,
-            Peek => 2.4,
-            Stretch => 2.8,
-            Beckon => 2.2,
-            Twirl => 2.6,
-            Propeller => 2.6,
-            Blow => 2.8,
-            Wink => 2.2,
-            Hula => 4.2,
+            a if plus_actions::is_trick(a) => plus_actions::duration(a).unwrap_or(0.),
             _ => 0.,
         };
         if self.manual || matches!(next, Drop | Hold | Hang) {
@@ -574,8 +561,8 @@ impl Brain {
             // Keep the landing pose through the tears. After a sulk she stands up.
             Cry => self.seated = old == Land,
             Stand | Walk | Run | Skip | Hop | Wave | Chase | Rise | Hang | Leap | Tiptoe | Hold
-            | Drop | Stamp | Fix | Trip | Flop | Dance | Cheer | Salute | Twirl | Shy | Peek
-            | Hula => self.seated = false,
+            | Drop | Stamp | Fix | Trip | Flop => self.seated = false,
+            a if plus_actions::is_standing_trick(a) => self.seated = false,
             _ => {}
         }
         self.seated |= self.settled;
@@ -838,22 +825,9 @@ impl Brain {
                 self.mood.irritation = 0.;
                 self.mood.joy = (self.mood.joy + 0.35).min(1.);
                 self.side = if hit.pos.x < self.x { -1. } else { 1. };
-                let total: u32 = self.trick_age.iter().map(|&a| u32::from(a) * u32::from(a)).sum();
-                let mut pick =
-                    ((self.random() * total as f32) as u32).min(total.saturating_sub(1));
-                let mut idx = 0;
-                for (i, &a) in self.trick_age.iter().enumerate() {
-                    let w = u32::from(a) * u32::from(a);
-                    if pick < w {
-                        idx = i;
-                        break;
-                    }
-                    pick -= w;
-                }
-                for (i, a) in self.trick_age.iter_mut().enumerate() {
-                    *a = if i == idx { 0 } else { a.saturating_add(1) };
-                }
-                self.enter(TRICKS[idx]);
+                let roll = self.random();
+                let next = plus_actions::pick_trick(&mut self.trick_age, roll);
+                self.enter(next);
             }
             _ => {}
         }
@@ -1116,29 +1090,7 @@ impl Brain {
             Wave => self.look.x * 0.62,
             Notice | Rest | Watch | Stand => self.look.x * 0.51 + 0.11,
             Pant | Tiptoe | Leap => self.look.x * 0.28,
-            Dance => 0.32 * (TAU * 1.05 * (self.t - 1.30)).sin(),
-            Cheer => self.look.x * 0.35,
-            Shy => -self.side * 0.22 + self.look.x * 0.14,
-            Salute | Beckon => self.look.x * 0.65,
-            Peek => {
-                -self.side * 0.28 * ease(self.t, 0.08, 0.35) * (1. - ease(self.t, 1.15, 1.55))
-                    + self.look.x * 0.45
-            }
-            Stretch => self.look.x * 0.18,
-            Twirl => {
-                self.side * TAU * ease(self.t, 0.24, 1.48)
-                    + 0.18
-                        * (TAU * 2.5 * (self.t - 1.50).max(0.)).sin()
-                        * beat(self.t, 1.48, 1.78, 2.28)
-            }
-            Propeller | Blow => self.look.x * 0.30,
-            Wink => self.look.x * 0.55,
-            Hula => {
-                let env = ease(self.t, 0.16, 0.48) * (1. - ease(self.t, 3.72, 4.15));
-                let dir = self.side * (1. - 2. * ease(self.t, 1.85, 2.35));
-                let twist = (TAU * 1.15 * self.t + 1.1).sin();
-                (0.24 * dir + 0.18 * twist) * env + self.look.x * 0.16
-            }
+            a if plus_actions::is_trick(a) => plus_actions::yaw_goal(self).unwrap_or(0.),
             _ => 0.,
         };
         let delta = wrap(goal - self.yaw);
@@ -1396,10 +1348,8 @@ impl Brain {
             Pat if self.clock >= self.pat_until => self.enter(Delight),
             Poke if t > 0.49 => self.enter(if self.seated { Rest } else { Stand }),
             Delight if t >= self.end => self.enter(if self.seated { Watch } else { Stand }),
-            Dance | Cheer | Salute | Twirl | Shy | Peek | Hula if t >= self.end => {
-                self.enter(Stand)
-            }
-            Stretch | Beckon | Propeller | Blow | Wink if t >= self.end => {
+            a if plus_actions::is_standing_trick(a) && t >= self.end => self.enter(Stand),
+            a if plus_actions::is_trick(a) && t >= self.end => {
                 self.enter(if self.seated { Rest } else { Stand })
             }
             a if a.calm()

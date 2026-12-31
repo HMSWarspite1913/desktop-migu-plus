@@ -22,6 +22,7 @@ mod new_year;
 mod pet;
 mod physics;
 mod picker;
+mod plus_actions;
 mod render;
 #[cfg(target_os = "macos")]
 mod reopen;

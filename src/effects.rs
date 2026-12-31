@@ -321,160 +321,21 @@ impl Effects {
                 self.art.pop(M::Steam, -side, 11);
             }
             Cry if at(0.20) => self.sound(S::Sulk, 0.48, 1.16),
-            Dance => {
-                if new {
-                    self.sound(S::Twinkle, 0.85, 1.08);
-                    self.art.pop(M::Glints, side, 14);
-                }
-                if let Some(n) = every(0.45, 0.62) {
-                    self.sound(S::Skip, 0.85, [1., 1.125, 1.25, 1.5][n as usize % 4]);
-                    self.art.pop(M::Note, side * alternating(n), 15);
-                }
-            }
-            Cheer => {
-                if let Some(n) = every(0.16, 0.84) {
-                    self.sound(S::Boing, 0.92, 1.06 + 0.05 * alternating(n));
-                    self.art.pop(M::Launch, side, 9);
-                    self.art.pop(M::Love, -side * alternating(n), 16);
-                } else if every(0.68, 0.84).is_some() {
-                    self.sound(S::Plop, 0.86, 1.04);
-                    self.art.pop(M::Dust, side, 10);
-                }
-            }
-            Shy => {
-                if at(0.15) {
-                    self.sound(S::Heart, 0.84, 1.08);
-                    self.art.pop(M::Love, side, 18);
-                }
-                if at(1.05) {
-                    self.sound(S::Flutter, 0.66, 1.12);
-                    self.art.pop(M::WiggleHead, -side, 10);
-                }
-            }
-            Salute => {
-                if at(0.16) {
-                    self.sound(S::Twinkle, 0.82, 1.14);
-                    self.art.pop(M::Glints, side, 13);
-                }
-                if at(1.30) {
-                    self.sound(S::Flutter, 0.74, 1.06);
-                    self.art.pop(M::Glints, -side, 13);
-                }
-            }
-            Peek => {
-                if at(0.18) {
-                    self.sound(S::Rustle, 0.66, 1.08);
-                }
-                if at(1.38) {
-                    self.sound(S::Twinkle, 0.84, 1.16);
-                    self.art.pop(M::Glints, side, 14);
-                }
-            }
-            Stretch => {
-                if at(0.35) {
-                    self.sound(S::Rustle, 0.70, 0.95);
-                }
-                if at(1.95) {
-                    self.sound(S::Jingle, 0.68, 1.04);
-                    self.art.pop(M::Sleep, side, 20);
-                }
-            }
-            Beckon => {
-                if at(0.28) {
-                    self.sound(S::Flutter, 0.76, 1.12);
-                    self.art.pop(M::Love, side, 16);
-                }
-                if at(1.05) {
-                    self.sound(S::Flutter, 0.72, 1.16);
-                }
-            }
-            Twirl => {
-                if at(0.36) {
-                    self.sound(S::Jingle, 0.82, 1.12);
-                    self.art.pop(M::Glints, side, 14);
-                }
-                if at(1.10) {
-                    self.sound(S::Flutter, 0.72, 1.06);
-                }
-                if at(1.65) {
-                    self.sound(S::Twinkle, 0.82, 1.18);
-                    self.art.pop(M::Glints, -side, 14);
-                }
-            }
-            Propeller => {
-                if at(0.22) {
-                    self.sound(S::Flutter, 0.84, 1.24);
-                    self.art.pop(M::Glints, side, 16);
-                }
-                if at(0.68) {
-                    self.sound(S::Jingle, 0.78, 1.18);
-                }
-                if at(2.12) {
-                    self.sound(S::Twinkle, 0.80, 1.14);
-                    self.art.pop(M::Glints, -side, 14);
-                }
-            }
-            Blow => {
-                if at(0.18) {
-                    self.sound(S::Huff, 0.88, 1.18);
-                }
-                if at(0.45) {
-                    self.sound(S::Flutter, 0.65, 1.15);
-                }
-                if at(1.12) {
-                    self.sound(S::Huff, 0.94, 1.24);
-                    self.art.pop(M::Glints, -side, 12);
-                }
-                if at(1.42) {
-                    self.sound(S::Flutter, 0.72, 1.22);
-                }
-                if at(2.25) {
-                    self.sound(S::Twinkle, 0.72, 1.12);
-                }
-            }
-            Wink => {
-                if at(0.22) {
-                    self.sound(S::Twinkle, 0.88, 1.24);
-                    self.art.pop(M::Glints, side, 16);
-                }
-                if at(0.75) {
-                    self.sound(S::Heart, 0.80, 1.12);
-                    self.art.pop(M::Love, -side, 18);
-                }
-            }
-            Hula => {
-                let note_kind = |salt: u32, slot: u8| -> u8 {
-                    let h = b
-                        .clock
-                        .to_bits()
-                        .wrapping_add(salt.wrapping_mul(0x9E37_79B9))
-                        .wrapping_mul(0x85EB_CA6B);
-                    ((h >> 16) as u8 & 1) | ((slot % 3) << 1)
-                };
-                if at(0.24) {
-                    self.sound(S::Flutter, 0.82, 1.14);
-                    self.art.pop(M::HulaNote(note_kind(1, 0)), side, 22);
-                }
-                if at(0.95) {
-                    self.sound(S::Twinkle, 0.78, 1.12);
-                    self.art.pop(M::HulaNote(note_kind(2, 2)), -side, 22);
-                }
-                if at(1.75) {
-                    self.art.pop(M::HulaNote(note_kind(3, 1)), side, 22);
-                }
-                if at(2.05) {
-                    self.sound(S::Flutter, 0.86, 1.18);
-                }
-                if at(2.60) {
-                    self.sound(S::Twinkle, 0.82, 1.16);
-                    self.art.pop(M::HulaNote(note_kind(4, 0)), -side, 22);
-                }
-                if at(3.25) {
-                    self.art.pop(M::HulaNote(note_kind(5, 2)), side, 18);
-                }
-                if at(3.65) {
-                    self.sound(S::Flutter, 0.72, 1.08);
-                }
+            act if crate::plus_actions::is_trick(act) => {
+                let cue = &mut self.cue;
+                let age = &mut self.age;
+                let art = &mut self.art;
+                crate::plus_actions::effects_tick(
+                    b,
+                    last,
+                    new,
+                    side,
+                    |s, v, p| {
+                        cue.play(s, v, p);
+                        *age = 0;
+                    },
+                    |m, s, life| art.pop(m, s, life),
+                );
             }
             _ => {}
         }
