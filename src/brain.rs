@@ -1134,8 +1134,10 @@ impl Brain {
             Propeller | Blow => self.look.x * 0.30,
             Wink => self.look.x * 0.55,
             Hula => {
-                let w = ease(self.t, 0.20, 0.55) * (1. - ease(self.t, 3.65, 4.15));
-                self.side * 0.28 * (TAU * 1.15 * self.t).sin() * w + self.look.x * 0.22
+                let env = ease(self.t, 0.16, 0.48) * (1. - ease(self.t, 3.72, 4.15));
+                let dir = self.side * (1. - 2. * ease(self.t, 1.85, 2.35));
+                let twist = (TAU * 1.15 * self.t + 1.1).sin();
+                (0.24 * dir + 0.18 * twist) * env + self.look.x * 0.16
             }
             _ => 0.,
         };

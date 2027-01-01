@@ -559,38 +559,39 @@ impl Rig {
                 bind_lengths: [hip.distance(knee), knee.distance(foot)],
             }
         });
-        let clasp_axles = CLASPS.map(|part| {
-            let range = parts[part].vertices.clone();
-            let n = range.len().max(1) as f32;
-            let center = range.clone().fold(Vec3::ZERO, |s, i| s + skin[i].bind) / n;
-            let (mut xx, mut xy, mut xz, mut yy, mut yz, mut zz) = (0_f32, 0., 0., 0., 0., 0.);
-            for i in range {
-                let d = skin[i].bind - center;
-                xx += d.x * d.x;
-                xy += d.x * d.y;
-                xz += d.x * d.z;
-                yy += d.y * d.y;
-                yz += d.y * d.z;
-                zz += d.z * d.z;
-            }
-            let c = glam::Mat3::from_cols(
-                Vec3::new(xx, xy, xz),
-                Vec3::new(xy, yy, yz),
-                Vec3::new(xz, yz, zz),
-            );
-            let tr = xx + yy + zz + 1e-4;
-            let mut v = Vec3::new(center.x.signum(), 0.2, 0.2).normalize_or_zero();
-            if v.length_squared() < 1e-4 {
-                v = Vec3::X;
-            }
-            for _ in 0..24 {
-                v = (v * tr - c * v).normalize_or_zero();
-            }
-            if v.x * center.x < 0. {
-                v = -v;
-            }
-            (center, v)
-        });
+        let clasp_axles = if outfit != Outfit::Default {
+            [(Vec3::ZERO, Vec3::X); 2]
+        } else {
+            std::array::from_fn(|idx| {
+                let range = parts[CLASPS[idx]].vertices.clone();
+                let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+                for v in &skin[range.clone()] {
+                    lo = lo.min(v.bind);
+                    hi = hi.max(v.bind);
+                }
+                let center = (lo + hi) * 0.5;
+                let mut c = [Vec3::ZERO; 3];
+                for v in &skin[range] {
+                    let d = v.bind - center;
+                    c[0] += d * d.x;
+                    c[1] += d * d.y;
+                    c[2] += d * d.z;
+                }
+                let cov = glam::Mat3::from_cols(c[0], c[1], c[2]);
+                let sign = if idx == 0 { 1. } else { -1. };
+                let mut axis = Vec3::new(sign, 0.2, 0.).normalize();
+                if cov.determinant().abs() > 1e-12 {
+                    let inv = cov.inverse();
+                    for _ in 0..20 {
+                        axis = (inv * axis).normalize();
+                    }
+                }
+                if axis.x * sign < 0. {
+                    axis = -axis;
+                }
+                (center, axis)
+            })
+        };
         Ok(Self {
             outfit,
             neckline,
