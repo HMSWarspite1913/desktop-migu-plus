@@ -21,6 +21,7 @@ const skin=vec3(1.,0.947,0.928);
 const lip_ink=vec3(215.,109.,134.)/255.;
 const lip_fill=vec3(255.,181.,192.)/255.;
 const lip_width=9.;
+override sheep_mouth: bool = false;
 struct Panel {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -96,11 +97,23 @@ fn mouth_print(base:vec3<f32>,p:vec2<f32>,mode:u32,voice:f32,aa:f32)->vec3<f32>{
         // The angry mouth is the same triangle turned upside down. At rest
         // only its two sloping sides are visible, each one stitch wide.
         let angry=mode==3u;
-        let q=select(p,-p-vec2(0.,2.),angry);
-        let w=select(27.+8.*voice,54.-10.*voice,angry);
-        let h=select(23.+16.*voice,28.+14.*voice,angry);
+        var q=select(p,-p-vec2(0.,2.),angry);
+        var w=select(27.+8.*voice,54.-10.*voice,angry);
+        var h=select(23.+16.*voice,28.+14.*voice,angry);
+        let curl=select(0.,1.-smoothstep(0.025,0.42,voice),sheep_mouth && !angry);
+        if curl>0. {
+            // Widen the closing smile and bend each half into a shallow bow.
+            w=mix(w,60.,curl);
+            h*=1.-curl;
+            let t=min(abs(q.x)/w,1.);
+            q.y-=curl*(-19.+t*(54.*(1.-t)+2.));
+        }
         let side=dot(vec2(abs(q.x),q.y-h),normalize(vec2(2.*h,w)));
         dist=max(-q.y-h,side);
+        if curl>0. {
+            let end=max(abs(q.x)-w,0.);
+            dist=length(vec2(end,max(dist,0.)))+min(dist,0.)-6.6*curl;
+        }
         if angry {
             let chevron=smoothstep(-aa,aa,side+lip_width);
             coverage=mix(chevron,1.,smoothstep(0.015,0.16,voice));
@@ -137,7 +150,7 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
     // One pair of anchors for the printed eyes, lids, curls and tears.
     // The second face channel carries the curl angle when dizzy.
     let gaze=select(frame.face.y*0.018,0.,mode==8u);
-    let gaze_up=select(0.,0.032*clamp(frame.face.w*3.,0.,1.),mode==11u);
+    let gaze_up=select(0.,0.032*frame.face.w,mode==11u);
     let eye=uv-vec2(0.5+gaze,0.632-gaze_up);
     let p=vec2(abs(eye.x)-0.160,eye.y);
     let d=vec2(abs(uv.x-0.5)-0.235,uv.y-0.723);
@@ -145,10 +158,11 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
     var c=mix(skin,vec3(1.,0.607,0.686),cheek*(0.38+0.38*frame.face.z));
     let inv=select(0.,1./det,abs(det)>0.0000000001);
     let axes=mat2x2<f32>(vec2(dy.y,-dx.y),vec2(-dy.x,dx.x))*inv;
+    let wink_lid=clamp(select(frame.motion.w,frame.motion.z,uv.x>0.5),0.,1.);
+    let wink_open=mode==10u && wink_lid<0.5;
     // Blink only the dark embroidered oval. The blush, mouth and the
     // surrounding fabric stay in their undistorted UV coordinates.
-    let wink_lid=clamp(select(frame.motion.w,frame.motion.z,uv.x>0.5),0.,1.);
-    if (mode==0u || mode==9u || mode==11u || (mode==10u && wink_lid<=0.5)) && abs(uv.x-0.5)>0.076 {
+    if (mode==0u || mode==9u || mode==11u || wink_open) && abs(uv.x-0.5)>0.076 {
         let w=select(wink_lid,0.,mode==10u);
         // Sample the original embroidery around its fixed eye centres.
         // Blink by masking this fixed print from above and below.
@@ -188,11 +202,15 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
         let a=frame.face.y;
         let turn=mat2x2<f32>(cos(a),-sin(a),sin(a),cos(a));
         line=eyelid(transpose(turn)*local,mode,axes*turn,tile);
-    } else if mode==1u || mode==5u || mode==7u || (mode==10u && wink_lid>0.5) {
+    } else if mode==1u || mode==5u || mode==7u {
         let mirrored=mat2x2<f32>(axes[0]*sign(eye.x),axes[1]);
-        let lid_mode=select(mode,7u,mode==10u);
-        line=eyelid(p,lid_mode,mirrored,tile);
-    } else if mode!=0u && mode!=9u && mode!=10u && mode!=11u {
+        line=eyelid(p,mode,mirrored,tile);
+    } else if mode==10u {
+        if wink_lid>=0.5 {
+            let mirrored=mat2x2<f32>(axes[0]*sign(eye.x),axes[1]);
+            line=eyelid(p,7u,mirrored,tile);
+        }
+    } else if mode!=0u && mode!=9u && mode!=11u {
         var d=(length(p/vec2(0.053,0.094))-1.)*0.05;
         if mode==2u {d=max(d,-p.y-0.002);}
         if mode==3u {d=max(d,-p.y-0.027-p.x*0.61);}
@@ -217,7 +235,7 @@ struct GBuffer { @location(0) color:vec4<f32>, @location(1) surface:vec4<f32> };
 // Keep the expression shader out of the pipeline for the rest of the fabric.
 @fragment fn face_flats(v:Panel)->GBuffer{
     var c:vec3<f32>;
-    if all(frame.face==vec4(0.)) && frame.hair.z==0. && all(frame.motion.zw==vec2(0.)) {
+    if !sheep_mouth && all(frame.face==vec4(0.)) && frame.hair.z==0. && all(frame.motion.zw==vec2(0.)) {
         c=textureSampleLevel(faceprint,cloth,v.print_uv,0.).rgb;
     } else {
         c=expression(v.uv,v.pos.xy);

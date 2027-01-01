@@ -1,12 +1,13 @@
 //! Runtime reader for the supplied Miku Plush asset. Positions are in GLB metres,
 //! +Y up, +Z out of the screen. Every part shares the same skin.
 use anyhow::{Context, Result, ensure};
-use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use gltf::animation::util::ReadOutputs;
 use std::{collections::HashMap, ops::Range};
 
 const MODEL: &[u8] = include_bytes!("../assets/models/miku-plush.glb");
 const SANTA: &[u8] = include_bytes!("../assets/models/santa.glb");
+const SHEEP: &[u8] = include_bytes!("../assets/models/sheep.glb");
 const HAT: usize = 9;
 const CLASPS: [usize; 2] = [9, 10];
 // Reference dimensions for interactions and framing. The GLB supplies the pose scales.
@@ -28,6 +29,13 @@ pub const BOOTS: [usize; 2] = [16, 17];
 pub const SKIN: usize = 18;
 pub const SLEEVES: [usize; 2] = [19, 20];
 pub const WAIST_RIBBON: usize = 21;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outfit {
+    Default,
+    Santa,
+    Sheep,
+}
 
 pub fn bounds(points: &[Vec3]) -> (Vec2, Vec2) {
     points.iter().fold(
@@ -148,10 +156,12 @@ struct Leg {
 }
 
 pub struct Rig {
-    pub santa: bool,
+    pub outfit: Outfit,
     bell_pin: Option<Vec3>,
+    sheep_collar: Option<(Range<usize>, Vec3, Vec2)>,
     clasp_axles: [(Vec3, Vec3); 2],
     legs: [Leg; 2],
+    neckline: Vec<(usize, f32)>,
     pub rest: Pose,
     pub order: Vec<usize>,
     pub parent: Vec<Option<usize>>,
@@ -193,16 +203,18 @@ fn decode(data: &[u8]) -> Result<Picture> {
 }
 impl Rig {
     pub fn load() -> Result<Self> {
-        Self::read_model(None)
+        Self::read_model(Outfit::Default, None)
     }
-    pub fn for_christmas(santa: bool) -> Result<Self> {
-        if !santa {
-            return Self::load();
-        }
-        let outfit = gltf::Gltf::from_slice(SANTA)?;
-        Self::read_model(Some(&outfit))
+    pub fn for_outfit(outfit: Outfit) -> Result<Self> {
+        let bytes = match outfit {
+            Outfit::Default => return Self::load(),
+            Outfit::Santa => SANTA,
+            Outfit::Sheep => SHEEP,
+        };
+        let suit = gltf::Gltf::from_slice(bytes)?;
+        Self::read_model(outfit, Some(&suit))
     }
-    fn read_model(outfit: Option<&gltf::Gltf>) -> Result<Self> {
+    fn read_model(outfit: Outfit, suit: Option<&gltf::Gltf>) -> Result<Self> {
         let doc = gltf::Gltf::from_slice(MODEL)?;
         let bin = doc.blob.as_deref().context("No binary section")?;
         let read = |_: gltf::Buffer<'_>| Some(bin);
@@ -264,7 +276,7 @@ impl Rig {
         // wardrobe shares the plush rig and clips, independent of export order.
         let mut panels = HashMap::new();
         let mut bell_pin = None;
-        if let Some(suit) = outfit {
+        if let Some(suit) = suit {
             let bytes = suit.blob.as_deref().context("Missing wardrobe data")?;
             for mesh in suit.meshes() {
                 let props: serde_json::Value = serde_json::from_str(
@@ -286,7 +298,7 @@ impl Rig {
             }
             ensure!(
                 bell_pin.is_some() && panels.contains_key(&VEST),
-                "Incomplete Santa outfit"
+                "Incomplete {outfit:?} outfit"
             );
         }
         let panel = |part: usize| -> Result<_> {
@@ -309,6 +321,9 @@ impl Rig {
             decode(&bin[view.offset()..view.offset() + view.length()])
         };
         let images = [print(FACE)?, print(VEST)?];
+        let mut neckline = Vec::new();
+        let mut sheep_collar = None;
+        let collar = [ids["Chest"], ids["Neck"]];
         let (mut fabric, mut skin, mut indices, mut parts) = (vec![], vec![], vec![], vec![]);
         for part in 0..doc.meshes().len() {
             let (m, bin) = panel(part)?;
@@ -352,7 +367,8 @@ impl Rig {
                     .base_color_texture()
                     .context("Untextured panel")?
                     .tex_coord();
-                let offset = skin.len() as u32;
+                let prim_v0 = skin.len();
+                let offset = prim_v0 as u32;
                 let pos = r.read_positions().context("Missing position")?;
                 let bones = r.read_joints(0).context("Missing joints")?.into_u16();
                 let weights = r.read_weights(0).context("Missing weights")?.into_f32();
@@ -405,12 +421,42 @@ impl Rig {
                         print_uv,
                         print_style,
                     });
+                    // As the head slides back to clear the raised cuffs, let
+                    // the chin and hair follow without stretching the collar.
+                    if outfit == Outfit::Sheep && matches!(part, FACE | CAP) {
+                        let mut weight = 0.;
+                        for (joint, amount) in j.into_iter().zip(w) {
+                            if collar.contains(&joints[joint as usize].0) {
+                                weight += amount;
+                            }
+                        }
+                        if weight > 0. {
+                            neckline.push((skin.len(), 0.72 * weight));
+                        }
+                    }
                     skin.push(Weight {
                         bind: p.into(),
                         stocking_height: knee.as_mut().and_then(Iterator::next).unwrap_or_default(),
                         joints: j,
                         w,
                     });
+                }
+                if outfit == Outfit::Sheep
+                    && part == VEST
+                    && mat.name().is_some_and(|n| n.contains("collar"))
+                {
+                    let range = prim_v0..skin.len();
+                    if !range.is_empty() {
+                        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                        for i in range.clone() {
+                            lo = lo.min(skin[i].bind);
+                            hi = hi.max(skin[i].bind);
+                        }
+                        let center = (lo + hi) * 0.5;
+                        let rx = ((hi.x - lo.x) * 0.5).max(1e-3);
+                        let rz = ((hi.z - lo.z) * 0.5).max(1e-3);
+                        sheep_collar = Some((range, center, Vec2::new(rx, rz)));
+                    }
                 }
                 indices.extend(
                     r.read_indices()
@@ -513,42 +559,43 @@ impl Rig {
                 bind_lengths: [hip.distance(knee), knee.distance(foot)],
             }
         });
-        let clasp_axles = if outfit.is_some() {
-            [(Vec3::ZERO, Vec3::X); 2]
-        } else {
-            std::array::from_fn(|idx| {
-                let range = parts[CLASPS[idx]].vertices.clone();
-                let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-                for v in &skin[range.clone()] {
-                    lo = lo.min(v.bind);
-                    hi = hi.max(v.bind);
-                }
-                let center = (lo + hi) * 0.5;
-                let mut c = [Vec3::ZERO; 3];
-                for v in &skin[range] {
-                    let d = v.bind - center;
-                    c[0] += d * d.x;
-                    c[1] += d * d.y;
-                    c[2] += d * d.z;
-                }
-                let cov = Mat3::from_cols(c[0], c[1], c[2]);
-                let sign = if idx == 0 { 1. } else { -1. };
-                let mut axis = Vec3::new(sign, 0.2, 0.).normalize();
-                if cov.determinant().abs() > 1e-12 {
-                    let inv = cov.inverse();
-                    for _ in 0..20 {
-                        axis = (inv * axis).normalize();
-                    }
-                }
-                if axis.x * sign < 0. {
-                    axis = -axis;
-                }
-                (center, axis)
-            })
-        };
+        let clasp_axles = CLASPS.map(|part| {
+            let range = parts[part].vertices.clone();
+            let n = range.len().max(1) as f32;
+            let center = range.clone().fold(Vec3::ZERO, |s, i| s + skin[i].bind) / n;
+            let (mut xx, mut xy, mut xz, mut yy, mut yz, mut zz) = (0_f32, 0., 0., 0., 0., 0.);
+            for i in range {
+                let d = skin[i].bind - center;
+                xx += d.x * d.x;
+                xy += d.x * d.y;
+                xz += d.x * d.z;
+                yy += d.y * d.y;
+                yz += d.y * d.z;
+                zz += d.z * d.z;
+            }
+            let c = glam::Mat3::from_cols(
+                Vec3::new(xx, xy, xz),
+                Vec3::new(xy, yy, yz),
+                Vec3::new(xz, yz, zz),
+            );
+            let tr = xx + yy + zz + 1e-4;
+            let mut v = Vec3::new(center.x.signum(), 0.2, 0.2).normalize_or_zero();
+            if v.length_squared() < 1e-4 {
+                v = Vec3::X;
+            }
+            for _ in 0..24 {
+                v = (v * tr - c * v).normalize_or_zero();
+            }
+            if v.x * center.x < 0. {
+                v = -v;
+            }
+            (center, v)
+        });
         Ok(Self {
-            santa: outfit.is_some(),
+            outfit,
+            neckline,
             bell_pin,
+            sheep_collar,
             clasp_axles,
             legs,
             rest,
@@ -623,9 +670,15 @@ impl Rig {
             p.nodes[dst].r = self.rest.nodes[dst].r * Quat::IDENTITY.slerp(delta, weight);
         }
     }
+    pub fn has_bell(&self) -> bool {
+        self.bell_pin.is_some()
+    }
+    pub fn has_skirt(&self) -> bool {
+        // The pajamas use this panel for a puff tail sewn to the hips.
+        self.outfit != Outfit::Sheep
+    }
     pub fn swing_bell(&self, g: &[Mat4], points: &mut [Vec3], angle: f32) {
-        // The top ring of the Santa panel is sewn to the chest. Swing both
-        // the shell and its clapper around that pin, in the plane of the cape.
+        // Swing the whole ornament around the pin sewn to the chest.
         let Some(anchor) = self.bell_pin else { return };
         let bell = self.parts[TIE].vertices.clone();
         let (node, inv) = self.joints[self.skin[bell.start].joints[0] as usize];
@@ -637,35 +690,75 @@ impl Rig {
         }
     }
     pub fn spin_headpiece(&self, g: &[Mat4], points: &mut [Vec3], spin: f32, lift: f32) {
-        let head = g[self.id("Head")];
-        let up = head.y_axis.truncate().normalize();
-        if self.santa {
-            let cap = self.parts[HAT].vertices.clone();
-            let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-            for &pt in &points[cap] {
-                lo = lo.min(pt);
-                hi = hi.max(pt);
+        if self.outfit == Outfit::Sheep {
+            let Some((range, center, radii)) = self.sheep_collar.clone() else {
+                return;
+            };
+            let bell = self.parts[TIE].vertices.clone();
+            let (node, inv) = self.joints[self.skin[bell.start].joints[0] as usize];
+            let chest = g[node] * inv;
+            let chest_inv = chest.inverse();
+            let rot = Quat::from_rotation_y(spin);
+            let (rx, rz) = (radii.x, radii.y);
+            // Slide the red collar along its exact elliptical neck contour (zero clipping).
+            for p in &mut points[range] {
+                let d = chest_inv.transform_point3(*p) - center;
+                let r = rot * Vec3::new(d.x / rx, d.y, d.z / rz);
+                *p = chest.transform_point3(center + Vec3::new(r.x * rx, r.y, r.z * rz));
             }
-            let center = (lo + hi) * 0.5;
+            // Orbit the brass jingle bell rigidly along the same elliptical collar track.
+            if let Some(anchor) = self.bell_pin {
+                let pd = anchor - center;
+                let pr = rot * Vec3::new(pd.x / rx, pd.y, pd.z / rz);
+                let new_pin = center + Vec3::new(pr.x * rx, pr.y, pr.z * rz);
+                for p in &mut points[bell] {
+                    let v = chest_inv.transform_point3(*p);
+                    *p = chest.transform_point3(new_pin + rot * (v - anchor));
+                }
+            }
+            return;
+        }
+        let head_idx = self.ids["Head"];
+        let (node, inv) = self
+            .joints
+            .iter()
+            .copied()
+            .find(|&(n, _)| n == head_idx)
+            .unwrap();
+        let head = g[node] * inv;
+        let up = head.y_axis.truncate().normalize();
+        if self.outfit == Outfit::Santa {
+            let mut center = Vec3::ZERO;
+            let mut count = 0_usize;
+            for part in CLASPS {
+                for &p in &points[self.parts[part].vertices.clone()] {
+                    center += p;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                return;
+            }
+            center /= count as f32;
             let rot = Quat::from_axis_angle(up, spin);
-            let offset = up * lift;
-            for id in CLASPS {
-                for pt in &mut points[self.parts[id].vertices.clone()] {
-                    *pt = center + rot * (*pt - center) + offset;
+            let rise = up * lift;
+            for part in CLASPS {
+                for p in &mut points[self.parts[part].vertices.clone()] {
+                    *p = center + rot * (*p - center) + rise;
                 }
             }
         } else {
-            for (idx, id) in CLASPS.into_iter().enumerate() {
-                let range = self.parts[id].vertices.clone();
-                let (node, inv) = self.joints[self.skin[range.start].joints[0] as usize];
-                let xform = g[node] * inv;
+            for (idx, part) in CLASPS.into_iter().enumerate() {
                 let (bind_center, bind_axis) = self.clasp_axles[idx];
-                let center = xform.transform_point3(bind_center);
-                let axis = xform.transform_vector3(bind_axis).normalize();
+                let center = head.transform_point3(bind_center);
+                let axis = head.transform_vector3(bind_axis).normalize_or_zero();
+                if axis.length_squared() < 1e-4 {
+                    continue;
+                }
                 let dir = if idx == 0 { 1. } else { -1. };
                 let rot = Quat::from_axis_angle(axis, spin * dir);
-                for pt in &mut points[range] {
-                    *pt = center + rot * (*pt - center);
+                for p in &mut points[self.parts[part].vertices.clone()] {
+                    *p = center + rot * (*p - center);
                 }
             }
         }
@@ -707,6 +800,16 @@ impl Rig {
                     }
                 }
                 out[i] = sum;
+            }
+        }
+        if !self.neckline.is_empty() {
+            let head = self.id("Head");
+            let slide = g[self.parent[head].unwrap()]
+                .transform_vector3(p.nodes[head].p - self.rest.nodes[head].p);
+            if slide.length_squared() > 1e-8 {
+                for &(i, weight) in &self.neckline {
+                    out[i] += slide * weight;
+                }
             }
         }
         // Correct the blend between the two rotating bones in each stocking.
@@ -760,10 +863,10 @@ impl Rig {
             pts[ids[2] as usize],
         ]
     }
-    // The Christmas belt replaces the side ribbon. Keep the ribbon's contact
+    // Only the default outfit shows the side ribbon. Keep its contact
     // geometry for posing, but exclude it from drawing and picking.
     pub fn visible_indices(&self) -> &[u32] {
-        if self.santa {
+        if self.outfit != Outfit::Default {
             &self.indices[..self.parts[WAIST_RIBBON].indices.start]
         } else {
             &self.indices
@@ -774,6 +877,12 @@ impl Rig {
         self.pick_near(p, q, 0.)
     }
     pub fn pick_near(&self, p: &[Vec3], q: Vec2, radius: f32) -> Option<Hit> {
+        // The sheep ears occupy the two hair-tie panels next to the hood.
+        let headwear = match self.outfit {
+            Outfit::Default => VEST..VEST,
+            Outfit::Santa => HAT..VEST,
+            Outfit::Sheep => 7..VEST,
+        };
         let mut best = radius * radius;
         let mut near = f32::NEG_INFINITY;
         let mut hit = None;
@@ -844,11 +953,7 @@ impl Rig {
                     near = depth;
                     hit = Some(Hit {
                         // Stroking the hat is still a pat on the head.
-                        part: if self.santa && (HAT..VEST).contains(&part) {
-                            CAP
-                        } else {
-                            part
-                        },
+                        part: if headwear.contains(&part) { CAP } else { part },
                         pos,
                         tri,
                         bary,

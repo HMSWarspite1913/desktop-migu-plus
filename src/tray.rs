@@ -1,7 +1,7 @@
 //! The menu bar or notification area. It is the one control that stays
 //! within reach once she has no window and no Dock or taskbar icon.
 use crate::{
-    settings::{FPS_OPTIONS, SIZES, Settings},
+    settings::{FPS_OPTIONS, Settings},
     strings::{Language, PRODUCT},
     update::{self, Status},
 };
@@ -9,12 +9,9 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Add,
-    Remove,
+    SetFps(u16),
     ToggleSound,
     ToggleMouseShake,
-    ToggleSanta,
-    SetSize(u16),
-    SetFps(u16),
     ToggleStartup,
     Update,
     /// Lets a background update task refresh the native menu on the UI loop.
@@ -27,21 +24,14 @@ pub enum Command {
 
 pub type Proxy = winit::event_loop::EventLoopProxy<Command>;
 
-fn size_options(language: Language, current: u16) -> impl Iterator<Item = (u16, String, bool)> {
-    SIZES
-        .into_iter()
-        .zip(language.strings().sizes)
-        .map(move |(percent, name)| (percent, format!("{name} ({percent}%)"), percent == current))
+fn version_text(version: [u32; 3]) -> String {
+    format!("{}.{}.{}", version[0], version[1], version[2])
 }
 
 fn fps_options(current: u16) -> impl Iterator<Item = (u16, String, bool)> {
     FPS_OPTIONS
         .into_iter()
         .map(move |fps| (fps, format!("{fps} FPS"), fps == current))
-}
-
-fn version_text(version: [u32; 3]) -> String {
-    format!("{}.{}.{}", version[0], version[1], version[2])
 }
 
 fn update_item(language: Language, status: Status) -> (String, bool) {
@@ -99,68 +89,88 @@ pub(crate) fn open_url(url: &'static str) {
 #[cfg(any(target_os = "macos", test))]
 const MENU_TEMPLATE: &[u8] = include_bytes!("../assets/icons/tray-macos@2x.png");
 
-fn read_rgba(png: &[u8]) -> anyhow::Result<(png::OutputInfo, Vec<u8>)> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info()?;
-    let mut source = vec![0; reader.output_buffer_size().unwrap_or_default()];
-    let info = reader.next_frame(&mut source)?;
-    anyhow::ensure!(
-        info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight,
-        "The tray icon must be 8-bit RGBA"
-    );
-    Ok((info, source))
-}
+#[cfg(any(target_os = "macos", test))]
+use crate::bitmap::read_rgba;
 
-/// Scale the full-color app portrait for Windows and Linux.
 #[cfg(any(not(target_os = "macos"), test))]
 fn portrait(size: usize) -> anyhow::Result<Vec<u8>> {
-    let (info, source) = read_rgba(include_bytes!("../assets/icons/icon.png"))?;
-    let (w, h) = (info.width as usize, info.height as usize);
-    let mut out = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let rows = y * h / size..((y + 1) * h).div_ceil(size);
-            let columns = x * w / size..((x + 1) * w).div_ceil(size);
-            let area = (rows.len() * columns.len()) as f32;
-            let mut sum = [0.; 4];
-            for row in rows {
-                for p in source[(row * w + columns.start) * 4..][..columns.len() * 4].chunks(4) {
-                    let a = p[3] as f32 / 255.;
-                    for k in 0..3 {
-                        sum[k] += p[k] as f32 * a;
-                    }
-                    sum[3] += a;
-                }
-            }
-            let a = sum[3].max(1e-6);
-            out.extend([sum[0] / a, sum[1] / a, sum[2] / a].map(|v| v.round() as u8));
-            out.push((sum[3] / area * 255.).round() as u8);
-        }
-    }
-    Ok(out)
+    crate::bitmap::square(include_bytes!("../assets/icons/icon.png"), size)
 }
 
 #[cfg(any(target_os = "macos", windows))]
 mod native {
     use super::*;
+    use crate::{
+        guide::menu::{Action, Page},
+        settings::SIZES,
+    };
     use anyhow::Result;
-    use std::sync::Arc;
+    use std::sync::{Arc, OnceLock};
     use tray_icon::{
         Icon, TrayIcon, TrayIconBuilder,
-        menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
+        menu::{
+            CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
+        },
     };
+    use winit::{
+        raw_window_handle::{HasWindowHandle, RawWindowHandle},
+        window::Window,
+    };
+
+    pub fn pet_menu(window: &Window, language: Language, size: u16) -> Result<Option<Action>> {
+        let handle = window.window_handle()?;
+        let text = language.strings();
+        let outfit = MenuItem::new(text.outfit, true, None);
+        let sizes = Submenu::new(text.size, true);
+        let home = MenuItem::new(text.remove, true, None);
+        let mut actions = vec![
+            (outfit.id().clone(), Action::Open(Page::Wardrobe)),
+            (home.id().clone(), Action::SendHome),
+        ];
+        for percent in SIZES {
+            let item = CheckMenuItem::new(format!("{percent}%"), true, percent == size, None);
+            sizes.append(&item)?;
+            actions.push((item.id().clone(), Action::Size(percent)));
+        }
+        let menu = Menu::with_items(&[&outfit, &sizes, &home])?;
+
+        // AppKit and Win32 deliver the selection before tracking returns. The
+        // handler is process-wide, so keep forwarding unrelated tray events.
+        let selected = Arc::new(OnceLock::new());
+        let choice = selected.clone();
+        let previous = MenuEvent::set_event_handler(None);
+        let tray = previous.clone();
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+            if let Some((_, action)) = actions.iter().find(|(id, _)| *id == event.id) {
+                let _ = choice.set(*action);
+            } else if let Some(tray) = &tray {
+                tray(event);
+            }
+        })));
+        // SAFETY: the event-loop thread borrows this live window for the
+        // entire synchronous popup. None anchors it at the system pointer.
+        match handle.as_raw() {
+            #[cfg(target_os = "macos")]
+            RawWindowHandle::AppKit(view) => unsafe {
+                menu.show_context_menu_for_nsview(view.ns_view.as_ptr(), None)
+            },
+            #[cfg(windows)]
+            RawWindowHandle::Win32(win) => unsafe {
+                menu.show_context_menu_for_hwnd(win.hwnd.get(), None)
+            },
+            _ => false,
+        };
+        MenuEvent::set_event_handler(previous);
+        Ok(selected.get().copied())
+    }
 
     pub struct Tray {
         _icon: TrayIcon,
         language: Language,
-        menu: Menu,
-        _preferences: Submenu,
-        remove: MenuItem,
         update: MenuItem,
+        fps_items: Vec<(u16, CheckMenuItem)>,
         sound: CheckMenuItem,
         mouse_shake_calls: CheckMenuItem,
-        santa: CheckMenuItem,
-        sizes: Vec<(u16, CheckMenuItem)>,
-        fps_items: Vec<(u16, CheckMenuItem)>,
         startup: CheckMenuItem,
     }
 
@@ -172,6 +182,13 @@ mod native {
             proxy: Proxy,
         ) -> Result<Self> {
             let text = language.strings();
+            let fps_menu = Submenu::new(text.fps, true);
+            let mut fps_items = Vec::with_capacity(FPS_OPTIONS.len());
+            for (fps, label, checked) in fps_options(settings.fps) {
+                let item = CheckMenuItem::new(label, true, checked, None);
+                fps_menu.append(&item)?;
+                fps_items.push((fps, item));
+            }
             let sound = CheckMenuItem::new(text.sound, true, settings.sound, None);
             let mouse_shake_calls = CheckMenuItem::new(
                 text.mouse_shake_calls,
@@ -179,32 +196,9 @@ mod native {
                 settings.mouse_shake_calls,
                 None,
             );
-            let santa = CheckMenuItem::new(text.santa, true, settings.santa, None);
             let startup = CheckMenuItem::new(text.start_on_login, true, start_on_login, None);
-            let size = Submenu::new(text.size, true);
-            let mut sizes = Vec::new();
-            for (percent, label, checked) in size_options(language, settings.size_percent) {
-                let item = CheckMenuItem::new(label, true, checked, None);
-                size.append(&item)?;
-                sizes.push((percent, item));
-            }
-            let fps_menu = Submenu::new(text.fps, true);
-            let mut fps_items = Vec::new();
-            for (fps, label, checked) in fps_options(settings.fps) {
-                let item = CheckMenuItem::new(label, true, checked, None);
-                fps_menu.append(&item)?;
-                fps_items.push((fps, item));
-            }
             let preferences = Submenu::new(text.settings, true);
-            preferences.append_items(&[
-                &size,
-                &fps_menu,
-                &sound,
-                &mouse_shake_calls,
-                &santa,
-                &startup,
-            ])?;
-            let remove = MenuItem::new(text.remove, true, None);
+            preferences.append_items(&[&fps_menu, &sound, &mouse_shake_calls, &startup])?;
             let version = MenuItem::new(format!("{PRODUCT} v{}", update::VERSION), false, None);
             let (update_text, update_enabled) = update_item(language, Status::Checking);
             let update = MenuItem::new(update_text, update_enabled, None);
@@ -220,38 +214,26 @@ mod native {
                 &PredefinedMenuItem::separator(),
                 &quit,
             ])?;
-            let size_ids: Vec<_> = sizes
-                .iter()
-                .map(|(percent, item)| (item.id().clone(), *percent))
-                .collect();
+            let update_id = update.id().clone();
             let fps_ids: Vec<_> = fps_items
                 .iter()
-                .map(|(fps, item)| (item.id().clone(), *fps))
+                .map(|(fps, item)| (*fps, item.id().clone()))
                 .collect();
-            let remove_id = remove.id().clone();
-            let update_id = update.id().clone();
             let login = startup.id().clone();
-            let santa_toggle = santa.id().clone();
             let mouse_shake_toggle = mouse_shake_calls.id().clone();
             let website = website.id().clone();
             let (toggle, quit) = (sound.id().clone(), quit.id().clone());
             MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-                let command = if event.id == remove_id {
-                    Command::Remove
-                } else if event.id == update_id {
+                let command = if event.id == update_id {
                     Command::Update
+                } else if let Some((fps, _)) = fps_ids.iter().find(|(_, id)| *id == event.id) {
+                    Command::SetFps(*fps)
                 } else if event.id == toggle {
                     Command::ToggleSound
                 } else if event.id == mouse_shake_toggle {
                     Command::ToggleMouseShake
-                } else if event.id == santa_toggle {
-                    Command::ToggleSanta
                 } else if event.id == login {
                     Command::ToggleStartup
-                } else if let Some((_, percent)) = size_ids.iter().find(|(id, _)| id == &event.id) {
-                    Command::SetSize(*percent)
-                } else if let Some((_, fps)) = fps_ids.iter().find(|(id, _)| id == &event.id) {
-                    Command::SetFps(*fps)
                 } else if event.id == website {
                     return open_url(WEBSITE);
                 } else if event.id == quit {
@@ -265,7 +247,7 @@ mod native {
             // unhandled queues every mouse movement for the life of the app.
             tray_icon::TrayIconEvent::set_event_handler(Some(|_| {}));
             let builder = TrayIconBuilder::new()
-                .with_menu(Box::new(menu.clone()))
+                .with_menu(Box::new(menu))
                 .with_tooltip(PRODUCT);
             #[cfg(target_os = "macos")]
             let builder = {
@@ -279,54 +261,25 @@ mod native {
             Ok(Self {
                 _icon: icon,
                 language,
-                menu,
-                _preferences: preferences,
-                remove,
                 update,
+                fps_items,
                 sound,
                 mouse_shake_calls,
-                santa,
-                sizes,
-                fps_items,
                 startup,
             })
         }
 
-        pub fn set_state(
-            &self,
-            settings: Settings,
-            start_on_login: bool,
-            multiple: bool,
-            status: Status,
-            santa: Option<bool>,
-        ) {
-            let items = self.menu.items();
-            let visible = items.iter().any(|item| item.id() == self.remove.id());
-            if multiple != visible {
-                let result = if multiple {
-                    // Keep Quit last, next to the command that sends just one home.
-                    self.menu.insert(&self.remove, items.len() - 1)
-                } else {
-                    self.menu.remove(&self.remove)
-                };
-                if let Err(error) = result {
-                    eprintln!("Could not update the tray menu: {error}");
-                }
-            }
+        pub fn set_state(&self, settings: Settings, start_on_login: bool, status: Status) {
             let (text, enabled) = update_item(self.language, status);
             self.update.set_text(text);
             self.update.set_enabled(enabled);
-            self.sound.set_checked(settings.sound);
-            self.mouse_shake_calls
-                .set_checked(settings.mouse_shake_calls);
-            self.santa.set_checked(santa.unwrap_or(settings.santa));
-            self.startup.set_checked(start_on_login);
-            for (percent, item) in &self.sizes {
-                item.set_checked(*percent == settings.size_percent);
-            }
             for (fps, item) in &self.fps_items {
                 item.set_checked(*fps == settings.fps);
             }
+            self.sound.set_checked(settings.sound);
+            self.mouse_shake_calls
+                .set_checked(settings.mouse_shake_calls);
+            self.startup.set_checked(start_on_login);
         }
     }
 }
@@ -348,9 +301,7 @@ mod native {
         language: Language,
         settings: Settings,
         start_on_login: bool,
-        multiple: bool,
         status: Status,
-        santa: Option<bool>,
         icon: Vec<Icon>,
         proxy: Mutex<Proxy>,
     }
@@ -378,40 +329,22 @@ mod native {
         fn menu(&self) -> Vec<MenuItem<Self>> {
             let text = self.language.strings();
             let (update_text, update_enabled) = update_item(self.language, self.status);
-            let sizes = size_options(self.language, self.settings.size_percent)
-                .map(|(percent, label, checked)| {
-                    CheckmarkItem {
-                        label,
-                        checked,
-                        activate: Box::new(move |item: &mut Self| {
-                            item.send(Command::SetSize(percent))
-                        }),
-                        ..Default::default()
-                    }
-                    .into()
-                })
-                .collect();
-            let fps_submenu = fps_options(self.settings.fps)
-                .map(|(fps, label, checked)| {
-                    CheckmarkItem {
-                        label,
-                        checked,
-                        activate: Box::new(move |item: &mut Self| item.send(Command::SetFps(fps))),
-                        ..Default::default()
-                    }
-                    .into()
-                })
-                .collect();
-            let mut preferences = vec![
-                SubMenu {
-                    label: text.size.into(),
-                    submenu: sizes,
-                    ..Default::default()
-                }
-                .into(),
+            let preferences = vec![
                 SubMenu {
                     label: text.fps.into(),
-                    submenu: fps_submenu,
+                    submenu: fps_options(self.settings.fps)
+                        .map(|(fps, label, checked)| {
+                            CheckmarkItem {
+                                label,
+                                checked,
+                                activate: Box::new(move |item: &mut Self| {
+                                    item.send(Command::SetFps(fps))
+                                }),
+                                ..Default::default()
+                            }
+                            .into()
+                        })
+                        .collect(),
                     ..Default::default()
                 }
                 .into(),
@@ -437,18 +370,6 @@ mod native {
                 }
                 .into(),
             ];
-            if let Some(enabled) = self.santa {
-                preferences.insert(
-                    4,
-                    CheckmarkItem {
-                        label: text.santa.into(),
-                        checked: enabled,
-                        activate: Box::new(|item: &mut Self| item.send(Command::ToggleSanta)),
-                        ..Default::default()
-                    }
-                    .into(),
-                );
-            }
             let mut menu = vec![
                 StandardItem {
                     label: format!("{PRODUCT} v{}", update::VERSION),
@@ -478,16 +399,6 @@ mod native {
                 .into(),
                 MenuItem::Separator,
             ];
-            if self.multiple {
-                menu.push(
-                    StandardItem {
-                        label: text.remove.into(),
-                        activate: Box::new(|item: &mut Self| item.send(Command::Remove)),
-                        ..Default::default()
-                    }
-                    .into(),
-                );
-            }
             menu.push(
                 StandardItem {
                     label: text.quit.into(),
@@ -510,9 +421,7 @@ mod native {
         language: Language,
         settings: Settings,
         start_on_login: bool,
-        multiple: bool,
         status: Status,
-        santa: Option<bool>,
     ) -> Vec<shell::Entry> {
         let text = language.strings();
         let item = |id: &str, label: &str, state| (id.into(), label.into(), String::new(), state);
@@ -523,12 +432,6 @@ mod native {
             item("update", &update_text, if update_enabled { -1 } else { -2 }),
             item("", "", -1),
         ];
-        menu.extend(size_options(language, settings.size_percent).map(
-            |(percent, label, checked)| {
-                let id = format!("{}{percent}", shell::SIZE);
-                (id, label, text.size.into(), i32::from(checked))
-            },
-        ));
         menu.extend([
             item("sound", text.sound, i32::from(settings.sound)),
             item(
@@ -538,13 +441,7 @@ mod native {
             ),
             item("startup", text.start_on_login, i32::from(start_on_login)),
         ]);
-        if let Some(enabled) = santa {
-            menu.push(item("santa", text.santa, i32::from(enabled)));
-        }
         menu.extend([item("website", text.website, -1), item("", "", -1)]);
-        if multiple {
-            menu.push(item("remove", text.remove, -1));
-        }
         menu.push(item("quit", text.quit, -1));
         menu
     }
@@ -562,14 +459,7 @@ mod native {
                 && let Some(shell) = shell::get()
             {
                 shell.listen(proxy)?;
-                shell.show_menu(panel(
-                    language,
-                    settings,
-                    start_on_login,
-                    false,
-                    Status::Checking,
-                    None,
-                ));
+                shell.show_menu(panel(language, settings, start_on_login, Status::Checking));
                 return Ok(Self::Panel(shell, language));
             }
             let icon = [24, 48]
@@ -591,42 +481,24 @@ mod native {
                 language,
                 settings,
                 start_on_login,
-                santa: None,
                 icon,
-                multiple: false,
                 status: Status::Checking,
                 proxy: Mutex::new(proxy),
             };
             Ok(Self::Item(item.spawn()?))
         }
 
-        pub fn set_state(
-            &self,
-            settings: Settings,
-            start_on_login: bool,
-            multiple: bool,
-            status: Status,
-            santa: Option<bool>,
-        ) {
+        pub fn set_state(&self, settings: Settings, start_on_login: bool, status: Status) {
             match self {
                 Self::Item(item) => {
                     item.update(|item| {
-                        item.multiple = multiple;
                         item.settings = settings;
                         item.start_on_login = start_on_login;
                         item.status = status;
-                        item.santa = santa;
                     });
                 }
                 Self::Panel(shell, language) => {
-                    shell.show_menu(panel(
-                        *language,
-                        settings,
-                        start_on_login,
-                        multiple,
-                        status,
-                        santa,
-                    ));
+                    shell.show_menu(panel(*language, settings, start_on_login, status));
                 }
             }
         }
@@ -638,61 +510,29 @@ mod native {
 
         #[test]
         fn the_panel_follows_the_tray_menu() {
-            let menu = |startup, multiple, status, santa| {
-                panel(
-                    Language::English,
-                    Settings::default(),
-                    startup,
-                    multiple,
-                    status,
-                    santa,
-                )
-            };
+            let menu =
+                |startup, status| panel(Language::English, Settings::default(), startup, status);
             let state = |menu: &[shell::Entry], id: &str| {
                 menu.iter().find(|entry| entry.0 == id).map(|entry| entry.3)
             };
-            let one = menu(false, false, Status::Current, None);
+            let one = menu(false, Status::Current);
             assert_eq!(one[0].1, format!("{PRODUCT} v{}", update::VERSION));
             assert_eq!(state(&one, "version"), Some(-2));
             assert_eq!(state(&one, "startup"), Some(0));
             assert_eq!(state(&one, "mouse-shake"), Some(1));
             assert_eq!(state(&one, "remove"), None);
-            // Launching the app again is the only way to add one more.
-            assert_eq!(state(&one, "add"), None);
-            let several = menu(true, true, Status::Current, None);
-            assert_eq!(state(&several, "startup"), Some(1));
-            assert_eq!(state(&several, "remove"), Some(-1));
+            assert_eq!(state(&one, "santa"), None);
+            assert!(one.iter().all(|entry| !entry.0.starts_with("size:")));
+            let changed = menu(true, Status::Current);
+            assert_eq!(state(&changed, "startup"), Some(1));
             for (status, expected) in [
                 (Status::Checking, -2),
                 (Status::Installing, -2),
                 (Status::Current, -1),
                 (Status::Available([1, 2, 3]), -1),
             ] {
-                assert_eq!(
-                    state(&menu(false, false, status, None), "update"),
-                    Some(expected)
-                );
+                assert_eq!(state(&menu(false, status), "update"), Some(expected));
             }
-        }
-
-        #[test]
-        fn the_panel_shows_santa_only_on_christmas_day() {
-            let menu = |santa| {
-                panel(
-                    Language::English,
-                    Settings::default(),
-                    false,
-                    false,
-                    Status::Current,
-                    santa,
-                )
-            };
-            let state = |menu: &[shell::Entry], id: &str| {
-                menu.iter().find(|entry| entry.0 == id).map(|entry| entry.3)
-            };
-            assert_eq!(state(&menu(None), "santa"), None);
-            assert_eq!(state(&menu(Some(true)), "santa"), Some(1));
-            assert_eq!(state(&menu(Some(false)), "santa"), Some(0));
         }
     }
 }
@@ -706,32 +546,17 @@ mod native {
             let _ = (PRODUCT, portrait);
             anyhow::bail!("No tray on this platform")
         }
-        pub fn set_state(&self, _: Settings, _: bool, _: bool, _: Status, _: Option<bool>) {}
+        pub fn set_state(&self, _: Settings, _: bool, _: Status) {}
     }
 }
 
 pub use native::Tray;
+#[cfg(any(target_os = "macos", windows))]
+pub use native::pet_menu;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn each_language_marks_only_the_selected_size() {
-        for language in Language::ALL {
-            for current in SIZES {
-                let options: Vec<_> = size_options(language, current).collect();
-                assert_eq!(options.len(), 6);
-                for ((percent, label, checked), expected) in
-                    options.into_iter().zip([50, 100, 150, 200, 300, 500])
-                {
-                    assert_eq!(percent, expected);
-                    assert!(label.ends_with(&format!("({percent}%)")));
-                    assert_eq!(checked, percent == current);
-                }
-            }
-        }
-    }
 
     #[test]
     fn update_rows_explain_the_state_and_only_enable_actions() {

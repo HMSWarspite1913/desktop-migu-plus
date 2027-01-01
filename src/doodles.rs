@@ -346,21 +346,26 @@ impl Art {
                 HulaNote(variant) => {
                     let glyph = if variant & 1 == 0 { Music } else { BeamedMusic };
                     let slot = (variant >> 1) % 3;
-                    let bounce = (t * PI * 3.0).sin().abs();
-                    let sway = (t * PI * 2.5).sin();
+                    let hop = (PI * 2. * t).sin() * 0.032;
+                    let sway = (PI * 2. * t).cos() * 0.024 * s;
                     let base = match slot {
-                        0 => outside(part(VEST), center(VEST), right * s, 0.15) + up * 0.06,
+                        0 => {
+                            let dir = (right * s + up * 0.16).normalize();
+                            outside(part(VEST), chest, dir, 0.125)
+                        }
                         1 => {
-                            let dir = (right * s - up * 0.12).normalize();
-                            outside(part(CAP), head, dir, 0.11)
+                            let dir = (right * s * 0.92 + up * 0.42).normalize();
+                            outside(part(CAP), head, dir, 0.118)
                         }
                         _ => top(0.095),
                     };
-                    let anchor = base
-                        + right * (s * (0.04 + 0.06 * t + 0.018 * sway))
-                        + up * (0.02 + 0.15 * t + 0.042 * bounce);
-                    let sz = if glyph == BeamedMusic { 0.108 } else { 0.096 };
-                    pen.draw(glyph, anchor, sz * scale, -s * 0.20 + 0.20 * sway);
+                    let pos = base + up * (0.095 * k + hop) + right * sway;
+                    pen.draw(
+                        glyph,
+                        pos,
+                        (if glyph == BeamedMusic { 0.112 } else { 0.098 }) * scale,
+                        -s * 0.16 + 0.12 * (PI * 2. * t).sin(),
+                    );
                 }
                 Sleep => pen.draw(
                     Z,
@@ -585,6 +590,37 @@ fn outside(points: &[Vec3], start: Vec2, dir: Vec2, radius: f32) -> Vec2 {
         }
     }
     start + dir * distance
+}
+
+// A staggered pair of glints at the reveal, followed by two as the
+// sleeves open. Use the same ink and honey highlights as the desktop pet.
+pub fn wardrobe_glints(d: &mut Drawing, turn: f32, progress: f32) {
+    d.sprites.clear();
+    if !(0.32..0.98).contains(&turn) {
+        return;
+    }
+    let mut pen = Pen {
+        sprites: &mut d.sprites,
+        limits: Vec2::splat(2.),
+        opacity: 1.,
+    };
+    for (start, x, y, size) in [
+        (0.32, -0.64, 0.66, 0.115),
+        (0.37, 0.69, 0.92, 0.087),
+        (0.51, -0.78, 1.40, 0.144),
+        (0.57, 0.78, 1.28, 0.128),
+        (0.62, -0.94, 1.19, 0.075),
+        (0.66, 0.64, 1.56, 0.077),
+    ] {
+        let t = (turn - start) / 0.32;
+        if (0. ..1.).contains(&t) {
+            let out = ease(t, 0., 0.82);
+            let pop = ease(t, 0., 0.24) * (1. - ease(t, 0.46, 1.));
+            let pos = Vec2::new(x * (0.87 + 0.24 * out), y + 0.16 * out);
+            pen.opacity = ease(progress, 0.74, 1.) * ease(pop, 0., 0.55);
+            pen.draw(Shine, pos, size * (0.4 + 0.6 * pop), x * (0.44 - t));
+        }
+    }
 }
 
 struct Pen<'a> {

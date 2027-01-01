@@ -192,12 +192,13 @@ fn paint_mark(in:Stroke)->vec4<f32> {
             }
             fill=vec3(1.,0.996,0.982);
         }
-        case 16u: { // one handwritten beamed pair of eighth notes
-            d=pen(p,vec2(-0.34,-0.52),vec2(-0.32,0.08),vec2(-0.28,0.68));
-            d=min(d,pen(p,vec2(0.54,-0.34),vec2(0.56,0.24),vec2(0.60,0.84)));
-            d=min(d,line(p,vec2(-0.28,0.68),vec2(0.60,0.84))-0.055);
-            d=min(d,line(p,vec2(-0.68,-0.66),vec2(-0.42,-0.56))-0.11);
-            d=min(d,line(p,vec2(0.20,-0.48),vec2(0.46,-0.38))-0.11);
+        case 16u: { // Beamed eighth notes (♫)
+            let h1=length((p-vec2(-0.46,-0.46))/vec2(0.24,0.18))-1.;
+            let h2=length((p-vec2(0.36,-0.32))/vec2(0.24,0.18))-1.;
+            let s1=line(p,vec2(-0.26,-0.42),vec2(-0.26,0.52));
+            let s2=line(p,vec2(0.56,-0.28),vec2(0.56,0.68));
+            let beam=line(p,vec2(-0.26,0.52),vec2(0.56,0.68))-0.045;
+            d=min(min(h1*0.18,h2*0.18),min(min(s1,s2),beam));
             solid=true;
         }
         default: { // The little crown of a head bump, before the stars.
