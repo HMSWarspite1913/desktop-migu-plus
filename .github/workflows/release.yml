@@ -72,9 +72,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item 'target\x86_64-pc-windows-msvc\release\migu.exe' (Join-Path $stage 'Desktop Migu.exe')
           Copy-Item 'LICENSE', 'CREDITS.md' $stage
-          $out = & (Join-Path $stage 'Desktop Migu.exe') --version
-          if ($LASTEXITCODE -ne 0 -or $out.Trim() -ne "Desktop Migu v$version") {
-            throw "Smoke test failed: exit=$LASTEXITCODE output=$out"
+          $verFile = Join-Path $env:RUNNER_TEMP 'migu-version.txt'
+          $proc = Start-Process -FilePath (Join-Path $stage 'Desktop Migu.exe') -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $verFile
+          $out = if (Test-Path $verFile) { (Get-Content -Raw $verFile).Trim() } else { '' }
+          if ($proc.ExitCode -ne 0 -or $out -ne "Desktop Migu v$version") {
+            throw "Smoke test failed: exit=$($proc.ExitCode) output=$out"
           }
           Compress-Archive -Path $stage -DestinationPath 'dist\Desktop-Migu-Windows-x64.zip' -Force
 
