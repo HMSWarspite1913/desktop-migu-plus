@@ -9,6 +9,7 @@ const MODEL: &[u8] = include_bytes!("../assets/models/miku-plush.glb");
 const SANTA: &[u8] = include_bytes!("../assets/models/santa.glb");
 const SHEEP: &[u8] = include_bytes!("../assets/models/sheep.glb");
 const HAT: usize = 9;
+const CLASPS: [usize; 2] = [9, 10];
 // Reference dimensions for interactions and framing. The GLB supplies the pose scales.
 pub const HEAD_SCALE: f32 = 1.14;
 pub const BODY_SCALE: f32 = 0.82;
@@ -157,6 +158,8 @@ struct Leg {
 pub struct Rig {
     pub outfit: Outfit,
     bell_pin: Option<Vec3>,
+    sheep_collar: Option<(Range<usize>, Vec3, Vec2)>,
+    clasp_axles: [(Vec3, Vec3); 2],
     legs: [Leg; 2],
     neckline: Vec<(usize, f32)>,
     pub rest: Pose,
@@ -319,6 +322,7 @@ impl Rig {
         };
         let images = [print(FACE)?, print(VEST)?];
         let mut neckline = Vec::new();
+        let mut sheep_collar = None;
         let collar = [ids["Chest"], ids["Neck"]];
         let (mut fabric, mut skin, mut indices, mut parts) = (vec![], vec![], vec![], vec![]);
         for part in 0..doc.meshes().len() {
@@ -363,7 +367,8 @@ impl Rig {
                     .base_color_texture()
                     .context("Untextured panel")?
                     .tex_coord();
-                let offset = skin.len() as u32;
+                let prim_v0 = skin.len();
+                let offset = prim_v0 as u32;
                 let pos = r.read_positions().context("Missing position")?;
                 let bones = r.read_joints(0).context("Missing joints")?.into_u16();
                 let weights = r.read_weights(0).context("Missing weights")?.into_f32();
@@ -435,6 +440,23 @@ impl Rig {
                         joints: j,
                         w,
                     });
+                }
+                if outfit == Outfit::Sheep
+                    && part == VEST
+                    && mat.name().is_some_and(|n| n.contains("collar"))
+                {
+                    let range = prim_v0..skin.len();
+                    if !range.is_empty() {
+                        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                        for i in range.clone() {
+                            lo = lo.min(skin[i].bind);
+                            hi = hi.max(skin[i].bind);
+                        }
+                        let center = (lo + hi) * 0.5;
+                        let rx = ((hi.x - lo.x) * 0.5).max(1e-3);
+                        let rz = ((hi.z - lo.z) * 0.5).max(1e-3);
+                        sheep_collar = Some((range, center, Vec2::new(rx, rz)));
+                    }
                 }
                 indices.extend(
                     r.read_indices()
@@ -537,10 +559,44 @@ impl Rig {
                 bind_lengths: [hip.distance(knee), knee.distance(foot)],
             }
         });
+        let clasp_axles = CLASPS.map(|part| {
+            let range = parts[part].vertices.clone();
+            let n = range.len().max(1) as f32;
+            let center = range.clone().fold(Vec3::ZERO, |s, i| s + skin[i].bind) / n;
+            let (mut xx, mut xy, mut xz, mut yy, mut yz, mut zz) = (0_f32, 0., 0., 0., 0., 0.);
+            for i in range {
+                let d = skin[i].bind - center;
+                xx += d.x * d.x;
+                xy += d.x * d.y;
+                xz += d.x * d.z;
+                yy += d.y * d.y;
+                yz += d.y * d.z;
+                zz += d.z * d.z;
+            }
+            let c = glam::Mat3::from_cols(
+                Vec3::new(xx, xy, xz),
+                Vec3::new(xy, yy, yz),
+                Vec3::new(xz, yz, zz),
+            );
+            let tr = xx + yy + zz + 1e-4;
+            let mut v = Vec3::new(center.x.signum(), 0.2, 0.2).normalize_or_zero();
+            if v.length_squared() < 1e-4 {
+                v = Vec3::X;
+            }
+            for _ in 0..24 {
+                v = (v * tr - c * v).normalize_or_zero();
+            }
+            if v.x * center.x < 0. {
+                v = -v;
+            }
+            (center, v)
+        });
         Ok(Self {
             outfit,
             neckline,
             bell_pin,
+            sheep_collar,
+            clasp_axles,
             legs,
             rest,
             parent,
@@ -631,6 +687,80 @@ impl Rig {
         let swing = Quat::from_axis_angle(chest.z_axis.truncate().normalize(), angle);
         for p in &mut points[bell] {
             *p = pin + swing * (*p - pin);
+        }
+    }
+    pub fn spin_headpiece(&self, g: &[Mat4], points: &mut [Vec3], spin: f32, lift: f32) {
+        if self.outfit == Outfit::Sheep {
+            let Some((range, center, radii)) = self.sheep_collar.clone() else {
+                return;
+            };
+            let bell = self.parts[TIE].vertices.clone();
+            let (node, inv) = self.joints[self.skin[bell.start].joints[0] as usize];
+            let chest = g[node] * inv;
+            let chest_inv = chest.inverse();
+            let rot = Quat::from_rotation_y(spin);
+            let (rx, rz) = (radii.x, radii.y);
+            // Slide the red collar along its exact elliptical neck contour (zero clipping).
+            for p in &mut points[range] {
+                let d = chest_inv.transform_point3(*p) - center;
+                let r = rot * Vec3::new(d.x / rx, d.y, d.z / rz);
+                *p = chest.transform_point3(center + Vec3::new(r.x * rx, r.y, r.z * rz));
+            }
+            // Orbit the brass jingle bell rigidly along the same elliptical collar track.
+            if let Some(anchor) = self.bell_pin {
+                let pd = anchor - center;
+                let pr = rot * Vec3::new(pd.x / rx, pd.y, pd.z / rz);
+                let new_pin = center + Vec3::new(pr.x * rx, pr.y, pr.z * rz);
+                for p in &mut points[bell] {
+                    let v = chest_inv.transform_point3(*p);
+                    *p = chest.transform_point3(new_pin + rot * (v - anchor));
+                }
+            }
+            return;
+        }
+        let head_idx = self.ids["Head"];
+        let (node, inv) = self
+            .joints
+            .iter()
+            .copied()
+            .find(|&(n, _)| n == head_idx)
+            .unwrap();
+        let head = g[node] * inv;
+        let up = head.y_axis.truncate().normalize();
+        if self.outfit == Outfit::Santa {
+            let mut center = Vec3::ZERO;
+            let mut count = 0_usize;
+            for part in CLASPS {
+                for &p in &points[self.parts[part].vertices.clone()] {
+                    center += p;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                return;
+            }
+            center /= count as f32;
+            let rot = Quat::from_axis_angle(up, spin);
+            let rise = up * lift;
+            for part in CLASPS {
+                for p in &mut points[self.parts[part].vertices.clone()] {
+                    *p = center + rot * (*p - center) + rise;
+                }
+            }
+        } else {
+            for (idx, part) in CLASPS.into_iter().enumerate() {
+                let (bind_center, bind_axis) = self.clasp_axles[idx];
+                let center = head.transform_point3(bind_center);
+                let axis = head.transform_vector3(bind_axis).normalize_or_zero();
+                if axis.length_squared() < 1e-4 {
+                    continue;
+                }
+                let dir = if idx == 0 { 1. } else { -1. };
+                let rot = Quat::from_axis_angle(axis, spin * dir);
+                for p in &mut points[self.parts[part].vertices.clone()] {
+                    *p = center + rot * (*p - center);
+                }
+            }
         }
     }
     pub fn deform(&self, p: &Pose, g: &[Mat4], out: &mut [Vec3]) {

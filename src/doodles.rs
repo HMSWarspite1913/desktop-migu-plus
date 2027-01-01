@@ -30,6 +30,7 @@ pub enum Mark {
     Dust,
     Stamp,
     Bump,
+    HulaNote(u8),
 }
 use Mark::*;
 
@@ -53,6 +54,7 @@ enum Glyph {
     Orbit,
     Impact,
     Kickup,
+    BeamedMusic,
 }
 use Glyph::*;
 
@@ -341,6 +343,30 @@ impl Art {
                     0.101 * scale,
                     -s * 0.21,
                 ),
+                HulaNote(variant) => {
+                    let glyph = if variant & 1 == 0 { Music } else { BeamedMusic };
+                    let slot = (variant >> 1) % 3;
+                    let hop = (PI * 2. * t).sin() * 0.032;
+                    let sway = (PI * 2. * t).cos() * 0.024 * s;
+                    let base = match slot {
+                        0 => {
+                            let dir = (right * s + up * 0.16).normalize();
+                            outside(part(VEST), chest, dir, 0.125)
+                        }
+                        1 => {
+                            let dir = (right * s * 0.92 + up * 0.42).normalize();
+                            outside(part(CAP), head, dir, 0.118)
+                        }
+                        _ => top(0.095),
+                    };
+                    let pos = base + up * (0.095 * k + hop) + right * sway;
+                    pen.draw(
+                        glyph,
+                        pos,
+                        (if glyph == BeamedMusic { 0.112 } else { 0.098 }) * scale,
+                        -s * 0.16 + 0.12 * (PI * 2. * t).sin(),
+                    );
+                }
                 Sleep => pen.draw(
                     Z,
                     top(0.093) + Vec2::Y * (0.195 * t),

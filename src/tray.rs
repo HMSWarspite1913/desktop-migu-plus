@@ -1,7 +1,7 @@
 //! The menu bar or notification area. It is the one control that stays
 //! within reach once she has no window and no Dock or taskbar icon.
 use crate::{
-    settings::Settings,
+    settings::{FPS_OPTIONS, Settings},
     strings::{Language, PRODUCT},
     update::{self, Status},
 };
@@ -9,6 +9,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Add,
+    SetFps(u16),
     ToggleSound,
     ToggleMouseShake,
     ToggleStartup,
@@ -25,6 +26,12 @@ pub type Proxy = winit::event_loop::EventLoopProxy<Command>;
 
 fn version_text(version: [u32; 3]) -> String {
     format!("{}.{}.{}", version[0], version[1], version[2])
+}
+
+fn fps_options(current: u16) -> impl Iterator<Item = (u16, String, bool)> {
+    FPS_OPTIONS
+        .into_iter()
+        .map(move |fps| (fps, format!("{fps} FPS"), fps == current))
 }
 
 fn update_item(language: Language, status: Status) -> (String, bool) {
@@ -161,6 +168,7 @@ mod native {
         _icon: TrayIcon,
         language: Language,
         update: MenuItem,
+        fps_items: Vec<(u16, CheckMenuItem)>,
         sound: CheckMenuItem,
         mouse_shake_calls: CheckMenuItem,
         startup: CheckMenuItem,
@@ -174,6 +182,13 @@ mod native {
             proxy: Proxy,
         ) -> Result<Self> {
             let text = language.strings();
+            let fps_menu = Submenu::new(text.fps, true);
+            let mut fps_items = Vec::with_capacity(FPS_OPTIONS.len());
+            for (fps, label, checked) in fps_options(settings.fps) {
+                let item = CheckMenuItem::new(label, true, checked, None);
+                fps_menu.append(&item)?;
+                fps_items.push((fps, item));
+            }
             let sound = CheckMenuItem::new(text.sound, true, settings.sound, None);
             let mouse_shake_calls = CheckMenuItem::new(
                 text.mouse_shake_calls,
@@ -183,7 +198,7 @@ mod native {
             );
             let startup = CheckMenuItem::new(text.start_on_login, true, start_on_login, None);
             let preferences = Submenu::new(text.settings, true);
-            preferences.append_items(&[&sound, &mouse_shake_calls, &startup])?;
+            preferences.append_items(&[&fps_menu, &sound, &mouse_shake_calls, &startup])?;
             let version = MenuItem::new(format!("{PRODUCT} v{}", update::VERSION), false, None);
             let (update_text, update_enabled) = update_item(language, Status::Checking);
             let update = MenuItem::new(update_text, update_enabled, None);
@@ -200,6 +215,10 @@ mod native {
                 &quit,
             ])?;
             let update_id = update.id().clone();
+            let fps_ids: Vec<_> = fps_items
+                .iter()
+                .map(|(fps, item)| (*fps, item.id().clone()))
+                .collect();
             let login = startup.id().clone();
             let mouse_shake_toggle = mouse_shake_calls.id().clone();
             let website = website.id().clone();
@@ -207,6 +226,8 @@ mod native {
             MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
                 let command = if event.id == update_id {
                     Command::Update
+                } else if let Some((fps, _)) = fps_ids.iter().find(|(_, id)| *id == event.id) {
+                    Command::SetFps(*fps)
                 } else if event.id == toggle {
                     Command::ToggleSound
                 } else if event.id == mouse_shake_toggle {
@@ -241,6 +262,7 @@ mod native {
                 _icon: icon,
                 language,
                 update,
+                fps_items,
                 sound,
                 mouse_shake_calls,
                 startup,
@@ -251,6 +273,9 @@ mod native {
             let (text, enabled) = update_item(self.language, status);
             self.update.set_text(text);
             self.update.set_enabled(enabled);
+            for (fps, item) in &self.fps_items {
+                item.set_checked(*fps == settings.fps);
+            }
             self.sound.set_checked(settings.sound);
             self.mouse_shake_calls
                 .set_checked(settings.mouse_shake_calls);
@@ -305,6 +330,24 @@ mod native {
             let text = self.language.strings();
             let (update_text, update_enabled) = update_item(self.language, self.status);
             let preferences = vec![
+                SubMenu {
+                    label: text.fps.into(),
+                    submenu: fps_options(self.settings.fps)
+                        .map(|(fps, label, checked)| {
+                            CheckmarkItem {
+                                label,
+                                checked,
+                                activate: Box::new(move |item: &mut Self| {
+                                    item.send(Command::SetFps(fps))
+                                }),
+                                ..Default::default()
+                            }
+                            .into()
+                        })
+                        .collect(),
+                    ..Default::default()
+                }
+                .into(),
                 CheckmarkItem {
                     label: text.sound.into(),
                     checked: self.settings.sound,

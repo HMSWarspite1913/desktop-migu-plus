@@ -24,6 +24,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=tools/Migu.rc");
         println!("cargo:rerun-if-changed=assets/icons/icon.ico");
+        let version_macro = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            format!(r#"MIGU_VERSION_STRING="{version}""#)
+        } else {
+            format!(r#"MIGU_VERSION_STRING=\"{version}\""#)
+        };
         embed_resource::compile(
             "tools/Migu.rc",
             embed_resource::ParamsMacrosAndIncludeDirs(
@@ -31,7 +36,7 @@ fn main() {
                     format!("MIGU_VERSION_MAJOR={major}"),
                     format!("MIGU_VERSION_MINOR={minor}"),
                     format!("MIGU_VERSION_PATCH={patch}"),
-                    format!(r#"MIGU_VERSION_STRING=\"{version}\""#),
+                    version_macro,
                 ],
                 ["assets/icons"],
             ),

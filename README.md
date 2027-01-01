@@ -8,6 +8,8 @@ Meet **Migu**, a 3D desktop pet who swings from your cursor and perches on the e
 
 Shake your cursor from side to side two or three times. When Migu runs over and grabs it with both hands, give her a gentle swing. If you swing too hard and she starts to sulk, try patting her head.
 
+(Note from the Plus edition author: This edition builds on the original author's version with a few extra interactions I designed. I made it for fun, and everyone is welcome to download and play with it.)
+
 ## Get started
 
 Download the [Mac ZIP for Apple silicon](https://github.com/mercen-lee/desktop-migu/releases/latest/download/Desktop-Migu-macOS-arm64.zip) or the [Windows x64 ZIP](https://github.com/mercen-lee/desktop-migu/releases/latest/download/Desktop-Migu-Windows-x64.zip). Unzip it and open `Desktop Migu.app` or `Desktop Migu.exe`.
@@ -42,10 +44,25 @@ The menu offers **Open Download Page** if the installed app lacks the publisher�
 | Start at login | Turn on **Settings → Start on login**. Turn it off to stop launching at your next login. |
 | Cheer her up | Move the cursor back and forth in short strokes over her head. |
 | Mute or quit | Turn off **Settings → Sound effects** or choose **Quit Migu**. |
+| **Added in Plus** | (Each middle-click triggers one at random) |
+| Dance | Sways and hops along to the music |
+| Cheer | Bounces up and down to cheer you on |
+| Shy | Blushes and hides her face |
+| Salute | Gives a cheerful salute, then waves with a smile |
+| Peek | Hides to peek, then pops out with a wink |
+| Stretch | Stretches out for a relaxing yawn |
+| Beckon | Tilts her head, smiles, and beckons you over |
+| Twirl | Spins in place until she gets dizzy |
+| Hairpin Spin | Spins her hair ornaments like little pinwheels |
+| Blow Bangs | Pouts and puffs up her bangs |
+| Wink | Tilts her head with a single-eye wink |
+| Hula Dance | Dances the hula to an easygoing rhythm |
+
+**Added in Plus settings**: Extra **300%** and **500%** options under right-click **Change Size** (press `S` in windowed mode to cycle through all six sizes); switch between **20 FPS, 60 FPS, or 120 FPS** under **Settings → Frame rate** (defaults to 60 FPS).
 
 On macOS, Windows and X11, Migu starts on the monitor you last carried her to, or on your primary monitor if that one is disconnected. If you disconnect her monitor, she moves to a remaining screen. On Wayland, the compositor chooses the display.
 
-Each Migu keeps her own outfit and size. The choices are saved by launch order, and a normal restart begins with one Migu. The tutorial uses the default size so the instructions stay visible. In windowed mode, right-click a Migu to open her menu, or press `S` to cycle the size of the Migu in that window. The shared tray still controls sound effects, shake to call, start on login and quitting the app.
+Each Migu keeps her own outfit and size. The choices are saved by launch order, and a normal restart begins with one Migu. The tutorial uses the default size so the instructions stay visible. In windowed mode, right-click a Migu to open her menu, or press `S` to cycle through all six sizes for the Migu in that window. The shared tray still controls frame rate, sound effects, shake to call, start on login and quitting the app.
 
 **Start on login** is off by default and applies to your account only. On Linux it controls the same XDG autostart entry as the installer’s `--autostart` option. If you added a startup command directly to your compositor configuration, remove it there.
 
@@ -161,6 +178,10 @@ For the initial setup, set the Vercel project root to the repository root and co
 Users must install the first version containing the trusted public key manually. Builds without the key offer manual downloads only. If you change the signing key, apps that trust the old key cannot install updates signed by the new one.
 
 ## Credits and licensing
+
+Original project by **Mercen** · [desktop-migu](https://github.com/mercen-lee/desktop-migu)
+
+Plus edition modifications by **Warspite** · [GitHub](https://github.com/HMSWarspite1913)
 
 Design by **Yomene** · [X](https://x.com/vocaloid_x39) · [Instagram](https://www.instagram.com/yomene_39/)
 

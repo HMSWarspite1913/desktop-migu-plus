@@ -192,6 +192,15 @@ fn paint_mark(in:Stroke)->vec4<f32> {
             }
             fill=vec3(1.,0.996,0.982);
         }
+        case 16u: { // Beamed eighth notes (♫)
+            let h1=length((p-vec2(-0.46,-0.46))/vec2(0.24,0.18))-1.;
+            let h2=length((p-vec2(0.36,-0.32))/vec2(0.24,0.18))-1.;
+            let s1=line(p,vec2(-0.26,-0.42),vec2(-0.26,0.52));
+            let s2=line(p,vec2(0.56,-0.28),vec2(0.56,0.68));
+            let beam=line(p,vec2(-0.26,0.52),vec2(0.56,0.68))-0.045;
+            d=min(min(h1*0.18,h2*0.18),min(min(s1,s2),beam));
+            solid=true;
+        }
         default: { // The little crown of a head bump, before the stars.
             let burst=array(vec2(-0.45,-0.55),vec2(-0.94,0.36),vec2(-0.33,0.14),
                 vec2(-0.12,0.94),vec2(0.23,0.09),vec2(0.96,0.52),vec2(0.5,-0.52));

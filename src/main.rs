@@ -1,4 +1,4 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions), not(test)), windows_subsystem = "windows")]
 
 mod acting;
 #[cfg(target_os = "linux")]
@@ -600,6 +600,7 @@ impl Stage {
             limits,
         );
         pet.set_mouse_shake_calls(settings.mouse_shake_calls);
+        pet.set_fps(settings.fps);
         if let Some(home) = &desktop {
             let neighbors = others.iter().filter_map(|peer| {
                 home.same_screen(peer.desktop.as_ref()?)
@@ -711,6 +712,9 @@ impl Stage {
         }
         if settings.mouse_shake_calls != old.mouse_shake_calls {
             self.pet.set_mouse_shake_calls(settings.mouse_shake_calls);
+        }
+        if settings.fps != old.fps {
+            self.pet.set_fps(settings.fps);
         }
     }
     fn fullscreen(&self) -> bool {
@@ -1612,6 +1616,14 @@ impl Stage {
                 return Ok(());
             }
             WindowEvent::MouseInput {
+                button: MouseButton::Middle,
+                state: ElementState::Pressed,
+                ..
+            } => {
+                self.pet.middle_click(&self.rig);
+                return Ok(());
+            }
+            WindowEvent::MouseInput {
                 button: MouseButton::Left,
                 state,
                 ..
@@ -2164,6 +2176,12 @@ impl ApplicationHandler<Command> for App {
             Command::ToggleMouseShake => {
                 self.settings.mouse_shake_calls = !self.settings.mouse_shake_calls;
                 self.save_settings();
+            }
+            Command::SetFps(fps) => {
+                if settings::FPS_OPTIONS.contains(&fps) && fps != self.settings.fps {
+                    self.settings.fps = fps;
+                    self.save_settings();
+                }
             }
             Command::ToggleStartup => {
                 if let Err(e) = autostart::set_enabled(!self.start_on_login) {

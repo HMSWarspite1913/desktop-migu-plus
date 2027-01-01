@@ -520,6 +520,18 @@ impl Voice {
                 self.if_free(&[PAT_05, PAT_06, DELIGHT_01, LAUGH_06])
             }
             Delight if n == beat_at(0.08) && !matches!(self.from, Press | Pat) => self.cheer(),
+            Dance if n == beat_at(0.10) => self.speak(&[SKIP_01, SKIP_02, SKIP_03, LAUGH_05]),
+            Cheer if n == beat_at(0.10) => self.speak(&[HOP_01, HOP_02, LAUGH_01, LAUGH_02]),
+            Shy if n == beat_at(0.12) => self.speak(&[DELIGHT_02, CHIRP_06, CHIRP_08]),
+            Salute if n == beat_at(0.12) => self.speak(&[WAVE_01, WAVE_02, WAVE_03, WELCOME_01]),
+            Peek if n == beat_at(1.38) => self.speak(&[CHIRP_06, CHIRP_08, DELIGHT_02]),
+            Stretch if n == beat_at(0.32) => self.speak(&[SLEEP_01, SLEEP_02, LIE_01]),
+            Beckon if n == beat_at(0.14) => self.speak(&[WELCOME_01, WAVE_01, WAVE_02]),
+            Twirl if n == beat_at(0.22) => self.speak(&[SKIP_01, SKIP_02, LAUGH_01, LAUGH_05]),
+            Propeller if n == beat_at(0.22) => self.speak(&[HOP_01, HOP_02, LAUGH_01, LAUGH_05]),
+            Blow if n == beat_at(0.16) => self.speak(&[CHIRP_06, CHIRP_08, DELIGHT_02]),
+            Wink if n == beat_at(0.18) => self.speak(&[DELIGHT_01, DELIGHT_02, LAUGH_05, CHIRP_08]),
+            Hula if n == beat_at(0.18) => self.speak(&[SKIP_01, SKIP_02, DELIGHT_01, LAUGH_05]),
             _ => {}
         }
     }

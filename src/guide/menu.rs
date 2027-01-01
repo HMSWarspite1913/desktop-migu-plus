@@ -118,11 +118,11 @@ fn buttons(grid: &Grid, page: Page) -> Vec<Button> {
                 Vec2::new(8., 6.),
                 Vec2::new(POPUP.x - 16., 36.),
             );
-            let cell = Vec2::new((POPUP.x - 32.) * 0.5, 38.);
+            let cell = Vec2::new((POPUP.x - 36.) / 3., 38.);
             for (i, percent) in SIZES.into_iter().enumerate() {
                 let at = Vec2::new(
-                    12. + (i % 2) as f32 * (cell.x + 8.),
-                    48. + (i / 2) as f32 * 46.,
+                    12. + (i % 3) as f32 * (cell.x + 6.),
+                    48. + (i / 3) as f32 * 46.,
                 );
                 add(Action::Size(percent), at, cell);
             }
@@ -199,7 +199,7 @@ impl Layout {
         let from = view.screen((desktop.0 + desktop.1) * 0.5);
         // Every size stands on the same floor and grows upward from it.
         let full = (STAGE_SIZE - 10.).min_element() * self.scale / 2.17;
-        let fit = full * (0.4 + 0.6 * (zoom * 0.5).sqrt());
+        let fit = full * (0.4 + 0.6 * (zoom.min(2.) * 0.5).sqrt());
         let to = self.origin + SOLES * self.scale - Vec2::Y * ANCHOR.y * fit;
         // Leave a few frames at both ends for pushing off and settling.
         // Horizontal travel eases to rest, while gravity carries the jump.
@@ -829,7 +829,9 @@ mod tests {
                 assert_eq!(at(0.).scale, view.scale);
                 let open = at(1.);
                 let midway = at(0.5).screen(center);
-                assert!(midway.y < (view.screen(center).y + open.screen(center).y) * 0.5);
+                if zoom <= 2. {
+                    assert!(midway.y < (view.screen(center).y + open.screen(center).y) * 0.5);
+                }
                 let inside = |p| {
                     let local = layout.local(open.screen(p));
                     local.cmpge(STAGE).all() && local.cmple(STAGE + STAGE_SIZE).all()

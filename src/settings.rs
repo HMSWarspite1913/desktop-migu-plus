@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, fs, path::PathBuf};
 
 const DEFAULT_SIZE: u16 = 100;
-pub const SIZES: [u16; 4] = [50, DEFAULT_SIZE, 150, 200];
+pub const SIZES: [u16; 6] = [50, DEFAULT_SIZE, 150, 200, 300, 500];
+const DEFAULT_FPS: u16 = 60;
+pub const FPS_OPTIONS: [u16; 3] = [20, DEFAULT_FPS, 120];
 
 impl Outfit {
     fn parse(value: &Value) -> Option<Self> {
@@ -157,6 +159,7 @@ pub struct Settings {
     pub sound: bool,
     pub mouse_shake_calls: bool,
     pub tutorial_done: bool,
+    pub fps: u16,
 }
 
 impl Default for Settings {
@@ -165,6 +168,7 @@ impl Default for Settings {
             sound: true,
             mouse_shake_calls: true,
             tutorial_done: false,
+            fps: DEFAULT_FPS,
         }
     }
 }
@@ -201,6 +205,11 @@ impl Settings {
             sound: get("sound", default.sound),
             mouse_shake_calls: get("mouse_shake_calls", default.mouse_shake_calls),
             tutorial_done: get("tutorial_done", default.tutorial_done),
+            fps: value["fps"]
+                .as_u64()
+                .and_then(|fps| u16::try_from(fps).ok())
+                .filter(|fps| FPS_OPTIONS.contains(fps))
+                .unwrap_or(DEFAULT_FPS),
         };
         // Preserve launch order even if one entry is damaged.
         let companions = if let Some(items) = value["companions"].as_array() {
@@ -222,6 +231,7 @@ impl Settings {
                 "sound": self.sound,
                 "mouse_shake_calls": self.mouse_shake_calls,
                 "tutorial_done": self.tutorial_done,
+                "fps": self.fps,
                 "display": display,
                 "companions": companions.iter().map(Appearance::value).collect::<Vec<_>>(),
             })
@@ -277,6 +287,7 @@ mod tests {
             sound: false,
             mouse_shake_calls: false,
             tutorial_done: true,
+            fps: 120,
         };
         let companions = [
             small_santa(),
@@ -337,6 +348,7 @@ mod tests {
             sound: false,
             mouse_shake_calls: false,
             tutorial_done: true,
+            fps: DEFAULT_FPS,
         };
         assert_eq!(
             Settings::parse(old),
@@ -399,9 +411,22 @@ mod tests {
     #[test]
     fn sizes_cycle_through_the_four_choices() {
         let mut appearance = Appearance::default();
-        for percent in [150, 200, 50, 100] {
+        for percent in [150, 200, 300, 500, 50, 100] {
             appearance.size_percent = appearance.next_size();
             assert_eq!(appearance.size_percent, percent);
+        }
+    }
+
+    #[test]
+    fn invalid_fps_falls_back_to_default() {
+        assert_eq!(Settings::parse(r#"{"fps": 999}"#).0.fps, DEFAULT_FPS);
+        assert_eq!(Settings::parse(r#"{"fps": "60"}"#).0.fps, DEFAULT_FPS);
+        for fps in FPS_OPTIONS {
+            let settings = Settings {
+                fps,
+                ..Default::default()
+            };
+            assert_eq!(Settings::parse(&settings.text(None, &[])).0.fps, fps);
         }
     }
 

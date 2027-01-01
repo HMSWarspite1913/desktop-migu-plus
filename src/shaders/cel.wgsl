@@ -93,7 +93,7 @@ fn mouth_print(base:vec3<f32>,p:vec2<f32>,mode:u32,voice:f32,aa:f32)->vec3<f32>{
     var open=true;
     var fill=1.;
     var coverage=1.;
-    if mode==0u || mode==1u || mode==3u || mode==9u {
+    if mode==0u || mode==1u || mode==3u || mode==9u || mode==10u {
         // The angry mouth is the same triangle turned upside down. At rest
         // only its two sloping sides are visible, each one stitch wide.
         let angry=mode==3u;
@@ -150,21 +150,24 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
     // One pair of anchors for the printed eyes, lids, curls and tears.
     // The second face channel carries the curl angle when dizzy.
     let gaze=select(frame.face.y*0.018,0.,mode==8u);
-    let eye=uv-vec2(0.5+gaze,0.632);
+    let gaze_up=select(0.,0.032*frame.face.w,mode==11u);
+    let eye=uv-vec2(0.5+gaze,0.632-gaze_up);
     let p=vec2(abs(eye.x)-0.160,eye.y);
     let d=vec2(abs(uv.x-0.5)-0.235,uv.y-0.723);
     let cheek=exp(-dot(d/vec2(0.088,0.055),d/vec2(0.088,0.055)));
     var c=mix(skin,vec3(1.,0.607,0.686),cheek*(0.38+0.38*frame.face.z));
     let inv=select(0.,1./det,abs(det)>0.0000000001);
     let axes=mat2x2<f32>(vec2(dy.y,-dx.y),vec2(-dy.x,dx.x))*inv;
+    let wink_lid=clamp(select(frame.motion.w,frame.motion.z,uv.x>0.5),0.,1.);
+    let wink_open=mode==10u && wink_lid<0.5;
     // Blink only the dark embroidered oval. The blush, mouth and the
     // surrounding fabric stay in their undistorted UV coordinates.
-    if (mode==0u || mode==9u) && abs(uv.x-0.5)>0.076 {
-        let w=clamp(select(frame.motion.w,frame.motion.z,uv.x>0.5),0.,1.);
+    if (mode==0u || mode==9u || mode==11u || wink_open) && abs(uv.x-0.5)>0.076 {
+        let w=select(wink_lid,0.,mode==10u);
         // Sample the original embroidery around its fixed eye centres.
         // Blink by masking this fixed print from above and below.
         let local=p/vec2(1.18,1.035);
-        let source=uv-vec2(gaze,0.);
+        let source=uv-vec2(gaze,-gaze_up);
         // The resting embroidery is already sized and positioned in the GLB.
         let original=textureSampleLevel(faceprint,cloth,source,0.).r;
         let print=clamp((1.-original)/(1.-ink.r),0.,1.);
@@ -202,7 +205,12 @@ fn expression(uv:vec2<f32>,tile:vec2<f32>)->vec3<f32>{
     } else if mode==1u || mode==5u || mode==7u {
         let mirrored=mat2x2<f32>(axes[0]*sign(eye.x),axes[1]);
         line=eyelid(p,mode,mirrored,tile);
-    } else if mode!=0u && mode!=9u {
+    } else if mode==10u {
+        if wink_lid>=0.5 {
+            let mirrored=mat2x2<f32>(axes[0]*sign(eye.x),axes[1]);
+            line=eyelid(p,7u,mirrored,tile);
+        }
+    } else if mode!=0u && mode!=9u && mode!=11u {
         var d=(length(p/vec2(0.053,0.094))-1.)*0.05;
         if mode==2u {d=max(d,-p.y-0.002);}
         if mode==3u {d=max(d,-p.y-0.027-p.x*0.61);}
