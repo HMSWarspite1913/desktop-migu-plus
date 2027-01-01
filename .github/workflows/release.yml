@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-plus.[0-9]+.[0-9]+"
   release:
     types:
       - published
@@ -28,8 +29,8 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Expected a vX.Y.Z release tag" >&2
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-plus\.[0-9]+\.[0-9]+)?$ ]]; then
+            echo "Expected a vX.Y.Z or vX.Y.Z-plus.A.B release tag" >&2
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"

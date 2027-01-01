@@ -8,9 +8,9 @@ export CARGO_ENCODED_RUSTFLAGS="$flags$sep--remap-path-prefix=$(pwd -P)=."
 
 # A release tag supplies MIGU_VERSION. Local packages use Cargo's version.
 migu_version() {
-  version=${MIGU_VERSION:-$(sed -n 's/^version = "\([0-9][0-9.]*\)"$/\1/p' Cargo.toml | head -n 1)}
-  if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-    echo "MIGU_VERSION must use the X.Y.Z release format, got $version" >&2
+  version=${MIGU_VERSION:-$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)}
+  if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-plus\.[0-9]+\.[0-9]+)?$'; then
+    echo "MIGU_VERSION must use the X.Y.Z or X.Y.Z-plus.A.B release format, got $version" >&2
     return 1
   fi
   printf '%s\n' "$version"

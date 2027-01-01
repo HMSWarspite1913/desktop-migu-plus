@@ -764,25 +764,27 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             blush = 0.70 * feeling;
             squash = 0.011 * (1. + tremble) * feeling;
         }
-        a if crate::plus_actions::is_trick(a) => {
-            crate::plus_actions::perform(
-                r,
-                b,
-                &mut p,
-                crate::plus_actions::FrameOut {
-                    tilt: &mut tilt,
-                    nod: &mut nod,
-                    turn: &mut turn,
-                    roll: &mut roll,
-                    squash: &mut squash,
-                    mode: &mut mode,
-                    blush: &mut blush,
-                    lift: &mut lift,
-                    blink: &mut blink,
-                    headpiece_spin: &mut headpiece_spin,
-                    headpiece_lift: &mut headpiece_lift,
-                },
-            );
+        _ => {
+            if crate::plus_actions::is_trick(act) {
+                crate::plus_actions::perform(
+                    r,
+                    b,
+                    &mut p,
+                    crate::plus_actions::FrameOut {
+                        tilt: &mut tilt,
+                        nod: &mut nod,
+                        turn: &mut turn,
+                        roll: &mut roll,
+                        squash: &mut squash,
+                        mode: &mut mode,
+                        blush: &mut blush,
+                        lift: &mut lift,
+                        blink: &mut blink,
+                        headpiece_spin: &mut headpiece_spin,
+                        headpiece_lift: &mut headpiece_lift,
+                    },
+                );
+            }
         }
     }
     if b.dizzy() {

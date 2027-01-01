@@ -5,16 +5,30 @@ fn release_version() -> (String, [u32; 3]) {
     println!("cargo:rerun-if-env-changed=MIGU_VERSION");
     let version =
         std::env::var("MIGU_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
-    let numbers = version
+    let (core, suffix) = match version.split_once('-') {
+        Some((core, suffix)) => (core, Some(suffix)),
+        None => (version.as_str(), None),
+    };
+    let numbers = core
         .split('.')
         .map(str::parse::<u32>)
         .collect::<Result<Vec<_>, _>>()
         .unwrap_or_else(|_| {
-            panic!("MIGU_VERSION must use the X.Y.Z release format, got {version:?}")
+            panic!("MIGU_VERSION must use the X.Y.Z or X.Y.Z-plus.A.B release format, got {version:?}")
         });
     let [major, minor, patch] = numbers.as_slice() else {
-        panic!("MIGU_VERSION must use the X.Y.Z release format, got {version:?}");
+        panic!("MIGU_VERSION must use the X.Y.Z or X.Y.Z-plus.A.B release format, got {version:?}");
     };
+    if let Some(suffix) = suffix {
+        let valid_plus = suffix
+            .strip_prefix("plus.")
+            .and_then(|rest| rest.split_once('.'))
+            .is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok());
+        assert!(
+            valid_plus,
+            "MIGU_VERSION must use the X.Y.Z or X.Y.Z-plus.A.B release format, got {version:?}"
+        );
+    }
     (version, [*major, *minor, *patch])
 }
 

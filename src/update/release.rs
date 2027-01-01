@@ -138,7 +138,8 @@ fn parse(input: &[u8], asset_name: &str, current: &str) -> Result<Option<Release
         release["prerelease"].as_bool() == Some(false),
         "release is a prerelease"
     );
-    let current_version = version(current).context("current app version")?;
+    let current_core = current.split_once('-').map_or(current, |(base, _)| base);
+    let current_version = version(current_core).context("current app version")?;
     let tag = release["tag_name"].as_str().context("release has no tag")?;
     ensure!(tag.starts_with('v'), "Expected a vX.Y.Z release tag");
     let next_version = version(tag).context("release tag")?;
@@ -386,6 +387,24 @@ mod tests {
         for bad in ["1.2", "v1.2.3.4", "v1.2.x", "v1.-2.3", "v1.2.3-rc1"] {
             assert!(version(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn current_version_accepts_plus_suffix() {
+        let same = br#"{"draft":false,"prerelease":false,"tag_name":"v0.3.0","assets":[]}"#;
+        assert!(
+            parse(same, "Desktop-Migu-test.zip", "0.3.0-plus.0.3")
+                .unwrap()
+                .is_none()
+        );
+        let newer = br#"{"draft":false,"prerelease":false,"tag_name":"v0.4.0","assets":[]}"#;
+        assert_eq!(
+            parse(newer, "Desktop-Migu-test.zip", "0.3.0-plus.0.3")
+                .unwrap()
+                .unwrap()
+                .version,
+            [0, 4, 0]
+        );
     }
 
     #[test]
