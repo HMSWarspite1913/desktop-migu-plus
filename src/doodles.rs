@@ -346,26 +346,21 @@ impl Art {
                 HulaNote(variant) => {
                     let glyph = if variant & 1 == 0 { Music } else { BeamedMusic };
                     let slot = (variant >> 1) % 3;
-                    let hop = (PI * 2. * t).sin() * 0.032;
-                    let sway = (PI * 2. * t).cos() * 0.024 * s;
+                    let bounce = (t * PI * 3.0).sin().abs();
+                    let sway = (t * PI * 2.5).sin();
                     let base = match slot {
-                        0 => {
-                            let dir = (right * s + up * 0.16).normalize();
-                            outside(part(VEST), chest, dir, 0.125)
-                        }
+                        0 => outside(part(VEST), center(VEST), right * s, 0.15) + up * 0.06,
                         1 => {
-                            let dir = (right * s * 0.92 + up * 0.42).normalize();
-                            outside(part(CAP), head, dir, 0.118)
+                            let dir = (right * s - up * 0.12).normalize();
+                            outside(part(CAP), head, dir, 0.11)
                         }
                         _ => top(0.095),
                     };
-                    let pos = base + up * (0.095 * k + hop) + right * sway;
-                    pen.draw(
-                        glyph,
-                        pos,
-                        (if glyph == BeamedMusic { 0.112 } else { 0.098 }) * scale,
-                        -s * 0.16 + 0.12 * (PI * 2. * t).sin(),
-                    );
+                    let anchor = base
+                        + right * (s * (0.04 + 0.06 * t + 0.018 * sway))
+                        + up * (0.02 + 0.15 * t + 0.042 * bounce);
+                    let sz = if glyph == BeamedMusic { 0.108 } else { 0.096 };
+                    pen.draw(glyph, anchor, sz * scale, -s * 0.20 + 0.20 * sway);
                 }
                 Sleep => pen.draw(
                     Z,

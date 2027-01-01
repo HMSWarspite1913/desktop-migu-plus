@@ -718,47 +718,35 @@ impl Rig {
             }
             return;
         }
-        let head_idx = self.ids["Head"];
-        let (node, inv) = self
-            .joints
-            .iter()
-            .copied()
-            .find(|&(n, _)| n == head_idx)
-            .unwrap();
-        let head = g[node] * inv;
+        let head = g[self.id("Head")];
         let up = head.y_axis.truncate().normalize();
         if self.outfit == Outfit::Santa {
-            let mut center = Vec3::ZERO;
-            let mut count = 0_usize;
-            for part in CLASPS {
-                for &p in &points[self.parts[part].vertices.clone()] {
-                    center += p;
-                    count += 1;
-                }
+            let cap = self.parts[HAT].vertices.clone();
+            let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+            for &pt in &points[cap] {
+                lo = lo.min(pt);
+                hi = hi.max(pt);
             }
-            if count == 0 {
-                return;
-            }
-            center /= count as f32;
+            let center = (lo + hi) * 0.5;
             let rot = Quat::from_axis_angle(up, spin);
-            let rise = up * lift;
-            for part in CLASPS {
-                for p in &mut points[self.parts[part].vertices.clone()] {
-                    *p = center + rot * (*p - center) + rise;
+            let offset = up * lift;
+            for id in CLASPS {
+                for pt in &mut points[self.parts[id].vertices.clone()] {
+                    *pt = center + rot * (*pt - center) + offset;
                 }
             }
         } else {
-            for (idx, part) in CLASPS.into_iter().enumerate() {
+            for (idx, id) in CLASPS.into_iter().enumerate() {
+                let range = self.parts[id].vertices.clone();
+                let (node, inv) = self.joints[self.skin[range.start].joints[0] as usize];
+                let xform = g[node] * inv;
                 let (bind_center, bind_axis) = self.clasp_axles[idx];
-                let center = head.transform_point3(bind_center);
-                let axis = head.transform_vector3(bind_axis).normalize_or_zero();
-                if axis.length_squared() < 1e-4 {
-                    continue;
-                }
+                let center = xform.transform_point3(bind_center);
+                let axis = xform.transform_vector3(bind_axis).normalize();
                 let dir = if idx == 0 { 1. } else { -1. };
                 let rot = Quat::from_axis_angle(axis, spin * dir);
-                for p in &mut points[self.parts[part].vertices.clone()] {
-                    *p = center + rot * (*p - center);
+                for pt in &mut points[range] {
+                    *pt = center + rot * (*pt - center);
                 }
             }
         }

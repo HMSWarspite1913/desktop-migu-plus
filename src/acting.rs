@@ -889,9 +889,9 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             let hover = ease(t, 0.22, 0.72) * (1. - ease(t, 1.50, 2.12));
             let land = beat(t, 2.06, 2.20, 2.38);
             let bob = (TAU * 2.6 * t).sin() * hover;
-            let turns = if r.outfit == Outfit::Sheep { 4. } else { 5.2 };
-            headpiece_spin = b.side * TAU * turns * ease(t, 0.18, 2.26);
-            headpiece_lift = 0.22 * hover + 0.025 * bob * active;
+            let turns = if r.outfit == Outfit::Sheep { 4. } else { 6. };
+            headpiece_spin = b.side * turns * TAU * ease(t, 0.18, 2.18);
+            headpiece_lift = 0.40 * hover + 0.026 * bob + 0.035 * land;
             lift = 0.034 * beat(t, 0.14, 0.30, 0.54);
             squash = 0.048 * prep - 0.028 * beat(t, 0.20, 0.38, 0.62) + 0.036 * land;
             nod = -0.17 * hover + 0.05 * prep + 0.06 * land;
@@ -943,22 +943,21 @@ fn perform(r: &Rig, b: &Brain, suspension: f32) -> Acting {
             mode = 10.;
         }
         Hula => {
-            let w = ease(t, 0.20, 0.55) * (1. - ease(t, 3.65, 4.15));
-            let phase = TAU * 1.15 * t;
-            let sway = b.side * phase.sin() * w;
-            let beat2 = (2. * phase).cos() * w;
-            for (side, thigh, shin) in [(1., "Thigh.L", "Shin.L"), (-1., "Thigh.R", "Shin.R")] {
-                let bend = (0.5 + 0.5 * (side * phase.sin())) * w;
-                r.turn(&mut p, r.id(thigh), x(-0.14 * bend) * z(side * 0.05 * bend));
-                r.turn(&mut p, r.id(shin), x(0.28 * bend));
+            let env = ease(t, 0.16, 0.48) * (1. - ease(t, 3.72, 4.15));
+            let dir = b.side * (1. - 2. * ease(t, 1.85, 2.35));
+            let hip = (TAU * 1.15 * t).sin();
+            for (thigh, shin, side) in [("Thigh.L", "Shin.L", 1.), ("Thigh.R", "Shin.R", -1.)] {
+                let bend = (0.5 - 0.5 * side * hip) * env;
+                r.turn(&mut p, r.id(thigh), x(-0.11 * bend));
+                r.turn(&mut p, r.id(shin), x(0.24 * bend));
             }
-            roll = 0.145 * sway;
-            tilt = -0.095 * sway;
-            turn = 0.22 * gx - 0.08 * sway;
-            nod = -0.05 * beat2 - 0.04 * w;
-            squash = 0.042 * (0.5 - 0.5 * beat2) * w;
-            lift = 0.018 * (0.5 + 0.5 * beat2) * w;
-            blush = 0.72 * w;
+            roll = 0.115 * hip * env;
+            tilt = -0.155 * hip * env + 0.095 * dir * env;
+            nod = -0.04 * (1. - hip * hip) * env;
+            turn = 0.24 * dir * env + 0.14 * gx;
+            squash = 0.068 * (hip * hip) * env;
+            lift = 0.018 * (1. - hip * hip) * env;
+            blush = 0.78 * env;
             mode = if t >= 0.75 && t < 3.85 { 1. } else { 0. };
         }
     }
@@ -1057,10 +1056,10 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             0.012 * (b.clock * 3.1 + side).sin()
         };
         let spread = match b.act {
-            Skip | Dance | Cheer | Twirl => 0.089,
+            Skip | Dance | Cheer | Twirl | Hula => 0.089,
             Stamp => 0.035,
             Hold => 0.02,
-            Pat | Delight | Salute | Beckon => 0.023,
+            Pat | Delight | Salute | Beckon | Propeller => 0.028,
             _ => 0.,
         };
         // Raise one sleeve from the side. The wrist lags the shoulder
@@ -1068,46 +1067,62 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let t = b.t;
         let waving = matches!(b.act, Wave | Salute | Beckon) && side == b.side;
         let (raise, flick) = match b.act {
-            Wave if side == b.side => (
+            Wave if waving => (
                 ease(t, 0.14, 0.54) * (1. - ease(t, 1.88, 2.38)),
                 ((t - 0.47) * TAU * 1.67).sin(),
             ),
-            Salute if side == b.side => {
-                let sal = ease(t, 0.08, 0.30) * (1. - ease(t, 1.05, 1.32));
-                let wav = ease(t, 1.15, 1.40) * (1. - ease(t, 2.05, 2.35));
-                ((sal + wav).min(1.), -0.62 * sal + ((t - 1.25) * TAU * 2.1).sin() * wav)
+            Salute if waving => {
+                let salute = ease(t, 0.08, 0.30) * (1. - ease(t, 1.05, 1.32));
+                let wave = ease(t, 1.15, 1.40) * (1. - ease(t, 2.05, 2.35));
+                let f = if t < 1.18 {
+                    -0.72
+                } else {
+                    ((t - 1.20) * TAU * 1.85).sin()
+                };
+                ((salute + wave).min(1.), f)
             }
-            Beckon if side == b.side => (
-                ease(t, 0.10, 0.34) * (1. - ease(t, 1.78, 2.12)) * 0.82,
-                ((t - 0.20) * TAU * 2.4).sin() * 0.72,
+            Beckon if waving => (
+                ease(t, 0.10, 0.34) * (1. - ease(t, 1.78, 2.12)) * 0.88,
+                ((t - 0.18) * TAU * 2.4).sin() * 0.72,
             ),
+            Fix if side > 0. => (beat(t, 0.04, 0.29, 0.56), -0.88),
             Stretch => (
-                ease(t, 0.18, 0.75) * (1. - ease(t, 1.85, 2.48)) * 0.92,
-                0.28 * (TAU * 1.35 * t).sin(),
+                ease(t, 0.18, 0.82) * (1. - ease(t, 1.85, 2.48)) * 0.92,
+                -0.35,
+            ),
+            Twirl => (
+                ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.55,
+                0.25,
             ),
             Dance => {
-                let w = ease(t, 1.15, 1.45) * (1. - ease(t, 2.85, 3.18));
-                let alt = (TAU * 2.1 * (t - 1.15) * side).sin().max(0.);
-                (w * (0.28 + 0.54 * alt), (TAU * 2.1 * (t - 1.15)).sin() * 0.65)
+                let sway_w = ease(t, 1.15, 1.45) * (1. - ease(t, 2.85, 3.18));
+                let phase = TAU * 2.1 * (t - 1.15);
+                (
+                    sway_w * (0.45 + 0.35 * (phase * side).sin().max(0.)),
+                    phase.sin() * 0.5,
+                )
             }
             Cheer => {
                 let u = t % 0.84;
-                (0.75 + 0.22 * beat(u, 0.16, 0.42, 0.68), (TAU * 2.4 * t).sin() * 0.55)
+                (
+                    0.55 + 0.45 * beat(u, 0.12, 0.42, 0.72),
+                    (TAU * 2.4 * t).sin() * 0.4,
+                )
             }
-            Twirl => (
-                ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.62,
-                0.35 * side,
-            ),
             Propeller => (
-                ease(t, 0.18, 0.42) * (1. - ease(t, 1.92, 2.28)) * 0.55,
-                (TAU * 2.6 * t + side).sin() * 0.35,
+                ease(t, 0.22, 0.48) * (1. - ease(t, 1.85, 2.20)) * 0.35,
+                (TAU * 2.6 * t).sin() * 0.3,
             ),
             Wink if side == b.side => (
                 ease(t, 0.14, 0.36) * (1. - ease(t, 1.52, 1.92)) * 0.42,
-                -0.28,
+                0.25,
             ),
-            Fix if side > 0. => (beat(t, 0.04, 0.29, 0.56), -0.88),
             _ => (0., 0.),
+        };
+        let wrist = if b.act == Wave && waving {
+            ease(t, 0.215, 0.59) * (1. - ease(t, 1.95, 2.32))
+        } else {
+            raise
         };
         let shy = match b.act {
             Shy => ease(t, 0.12, 0.42) * (1. - ease(t, 2.05, 2.52)),
@@ -1115,22 +1130,21 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             _ => 0.,
         };
         let hula = if b.act == Hula {
-            ease(t, 0.20, 0.55) * (1. - ease(t, 3.65, 4.15))
+            ease(t, 0.16, 0.48) * (1. - ease(t, 3.72, 4.15))
         } else {
             0.
         };
-        let wrist = if waving {
-            ease(t, 0.215, 0.59) * (1. - ease(t, 1.95, 2.32))
-        } else {
-            raise
-        };
+        let hula_dir = b.side * (1. - 2. * ease(t, 1.85, 2.35));
+        let hula_same = (side * hula_dir + 1.) * 0.5;
+        let hula_w1 = (TAU * 1.15 * t + 0.35 * hula_same).sin();
+        let hula_w2 = (TAU * 1.15 * t + 0.35 * hula_same - 0.95).sin();
         let air = match b.act {
             Hop => beat(t % 1.25, 0.2, 0.56, 1.0),
             Trip => beat(t, 0., 0.31, 0.69),
-            Cheer => beat(t % 0.84, 0.16, 0.42, 0.68) * 0.65,
-            Dance => beat(t, 1.95, 2.20, 2.48) * 0.72,
-            Stretch => ease(t, 0.18, 0.75) * (1. - ease(t, 1.85, 2.48)) * 0.52,
-            Twirl => ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.68,
+            Cheer => beat(t % 0.84, 0.14, 0.42, 0.70) * 0.85,
+            Dance => beat(t, 1.95, 2.20, 2.48) * 0.75 + beat(t, 0.05, 0.65, 1.30) * 0.35,
+            Stretch => ease(t, 0.18, 0.82) * (1. - ease(t, 1.85, 2.48)) * 0.65,
+            Twirl => ease(t, 0.24, 0.52) * (1. - ease(t, 1.28, 1.56)) * 0.70,
             _ => 0.,
         };
         // Pull the captured sleeve away from the dress. Leave the other
@@ -1170,19 +1184,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let to = to
             .lerp(Vec3::new(side * 0.62, -0.22, 0.75), shy)
             .normalize();
-        let hula_phase = TAU * 1.15 * t;
-        let hula_dir = b.side * hula_phase.sin();
-        let hula_wave = (hula_phase + side * 0.55).cos();
-        let to = to
-            .lerp(
-                Vec3::new(
-                    side * 0.58 + hula_dir * 0.34,
-                    -0.28 + 0.12 * hula_wave,
-                    0.74,
-                ),
-                hula,
-            )
-            .normalize();
+        let hula_upper = Vec3::new(side * 0.22, -0.20 + 0.11 * hula_w1, 0.95)
+            .lerp(Vec3::new(side * 0.90, -0.10 + 0.13 * hula_w1, 0.42), hula_same);
+        let to = to.lerp(hula_upper, hula).normalize();
         let elbow = Quat::from_rotation_arc(old_upper, to);
         let to = Vec3::new(
             side * (0.041 - 0.055 * seated + spread),
@@ -1217,16 +1221,9 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
         let to = to
             .lerp(Vec3::new(side * 0.18, 0.18, 0.96), shy)
             .normalize();
-        let to = to
-            .lerp(
-                Vec3::new(
-                    hula_dir * 0.72 + side * 0.18,
-                    -0.06 + 0.20 * (hula_phase - 0.65 + side * 0.45).cos(),
-                    0.72,
-                ),
-                hula,
-            )
-            .normalize();
+        let hula_fore = Vec3::new(-side * 0.76, -0.02 + 0.22 * hula_w2, 0.64)
+            .lerp(Vec3::new(side * 0.92, 0.02 + 0.24 * hula_w2, 0.36), hula_same);
+        let to = to.lerp(hula_fore, hula).normalize();
         let fore = Quat::from_rotation_arc(elbow * old_fore, to);
         // Give the inner seam of the padded sleeve clearance at the waist.
         // As the chin turns across a raised cuff, roll the neck back a
@@ -1256,7 +1253,10 @@ fn relaxed_arms(r: &Rig, p: &mut Pose, b: &Brain, roll: f32) {
             .transform_vector3(Vec3::new(
                 pad * side,
                 0.017 * lift,
-                0.097 * lift + 0.031 * clearance + 0.145 * shy + 0.085 * hula,
+                0.097 * lift
+                    + 0.031 * clearance
+                    + 0.145 * shy
+                    + (0.105 + 0.075 * (1. - hula_same)) * hula,
             ));
         r.turn(p, u, elbow);
         r.turn(p, f, fore);
